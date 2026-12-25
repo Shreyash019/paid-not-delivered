@@ -2,6 +2,11 @@
 
 **Finds customers who paid but never got what they bought, and safely fixes it.**
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/demo-dark.png">
+  <img src=".github/images/demo-light.png" alt="The demo page: six purchases in a table. Four are done or repaired. Two need a refund, with the reason and the next step.">
+</picture>
+
 ## The problem
 
 A student pays ₹5,000 for a course. The payment succeeds, and the payment company sends a message to the shop: "money taken". But the message never arrives. The server was restarting, or the network failed for a moment.
