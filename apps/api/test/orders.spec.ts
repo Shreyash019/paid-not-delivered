@@ -14,23 +14,29 @@ import { CourseAccess } from '../src/modules/access/course-access.entity.js';
 import { Course } from '../src/modules/courses/course.entity.js';
 import { Order } from '../src/modules/orders/order.entity.js';
 import { OrdersModule } from '../src/modules/orders/orders.module.js';
+import { PaymentsModule } from '../src/modules/payments/payments.module.js';
+import { type ProviderStub, startProviderStub } from './provider-stub.js';
 
 const courseId = '01900000-0000-7000-8000-000000000001';
 
 interface OrderBody {
   id: string;
+  providerOrderId: string | null;
 }
 
 describe('orders, courses and access', () => {
   let postgres: StartedPostgreSqlContainer;
   let app: INestApplication<Server>;
   let database: DataSource;
+  let provider: ProviderStub;
 
   beforeAll(async () => {
+    provider = await startProviderStub();
     postgres = await new PostgreSqlContainer('postgres:18-alpine').start();
     const testing = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot(databaseOptions(postgres.getConnectionUri())),
+        PaymentsModule.forRoot(provider.url, 'test-key'),
         OrdersModule,
       ],
     }).compile();
@@ -43,6 +49,11 @@ describe('orders, courses and access', () => {
   afterAll(async () => {
     await app?.close();
     await postgres?.stop();
+    provider?.close();
+  });
+
+  beforeEach(() => {
+    provider.mode = 'ok';
   });
 
   const postOrder = (body: object) =>
@@ -67,6 +78,7 @@ describe('orders, courses and access', () => {
       amountMinor: 500000,
       currency: 'INR',
       state: 'PENDING',
+      providerOrderId: provider.orders.get(id),
       access: null,
     });
   });
@@ -159,5 +171,39 @@ describe('orders, courses and access', () => {
         orderId,
       ]),
     ).rejects.toThrow(/orders_state_valid/);
+  });
+
+  it('keeps the order PENDING on a provider timeout, and a retry finishes it', async () => {
+    const retry = (id: string) =>
+      request(app.getHttpServer()).post(`/v1/orders/${id}/retry-provider`);
+
+    provider.mode = 'timeout';
+    const created = await postOrder({
+      customerId: randomUUID(),
+      courseId,
+    }).expect(201);
+    const { id } = created.body as OrderBody;
+    expect(created.body).toMatchObject({
+      state: 'PENDING',
+      providerOrderId: null,
+    });
+    // The provider did create it. Only the reply was lost.
+    const providerOrderId = provider.orders.get(id);
+    expect(providerOrderId).toBeDefined();
+
+    provider.mode = 'error';
+    await retry(id).expect(503);
+
+    provider.mode = 'ok';
+    const results = await Promise.all([retry(id), retry(id), retry(id)]);
+    for (const result of results) {
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({ state: 'PENDING', providerOrderId });
+    }
+
+    // Once the id is known, the provider isn't called again.
+    const calls = provider.calls;
+    await retry(id).expect(200);
+    expect(provider.calls).toBe(calls);
   });
 });

@@ -1,13 +1,16 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { AccessService } from '../access/access.service.js';
 import type { CourseAccess } from '../access/course-access.entity.js';
 import { Course } from '../courses/course.entity.js';
+import { ProviderClient } from '../payments/provider-client.js';
 import { Order } from './order.entity.js';
 
 export interface OrderWithAccess {
@@ -17,10 +20,13 @@ export interface OrderWithAccess {
 
 @Injectable()
 export class OrdersService {
+  private readonly logger = new Logger(OrdersService.name);
+
   constructor(
     @InjectRepository(Order) private readonly orders: Repository<Order>,
     @InjectRepository(Course) private readonly courses: Repository<Course>,
     private readonly access: AccessService,
+    private readonly provider: ProviderClient,
   ) {}
 
   async create(customerId: string, courseId: string): Promise<OrderWithAccess> {
@@ -40,7 +46,47 @@ export class OrdersService {
         state: 'PENDING',
       }),
     );
+    // The order is already saved, and no transaction is open during this call.
+    // On failure the order stays PENDING: the provider may have accepted it.
+    await this.registerWithProvider(order);
     return { order, access: null };
+  }
+
+  async retryProvider(id: string): Promise<OrderWithAccess> {
+    const { order, access } = await this.get(id);
+    if (order.providerOrderId === null) {
+      if (order.state !== 'PENDING') {
+        throw new ConflictException(`Order is ${order.state}`);
+      }
+      if (!(await this.registerWithProvider(order))) {
+        throw new ServiceUnavailableException('Payment provider unavailable');
+      }
+    }
+    return { order, access };
+  }
+
+  /**
+   * Our order id is the reference, so the provider returns the same provider
+   * order however many times this runs.
+   */
+  private async registerWithProvider(order: Order): Promise<boolean> {
+    let providerOrderId: string;
+    try {
+      providerOrderId = await this.provider.createOrder({
+        reference: order.id,
+        amountMinor: order.amountMinor,
+        currency: order.currency,
+      });
+    } catch (error) {
+      this.logger.warn(`Order ${order.id}: provider call: ${String(error)}`);
+      return false;
+    }
+    await this.orders.update(
+      { id: order.id, providerOrderId: IsNull() },
+      { providerOrderId },
+    );
+    order.providerOrderId = providerOrderId;
+    return true;
   }
 
   async get(id: string): Promise<OrderWithAccess> {
