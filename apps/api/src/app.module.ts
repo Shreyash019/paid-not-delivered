@@ -37,7 +37,7 @@ export class AppModule {
         WebhooksModule.forRoot(env.PROVIDER_WEBHOOK_SECRET),
         ReconciliationModule,
         CasesModule,
-        DemoModule,
+        DemoModule.forRoot(redis),
       ],
       controllers: [HealthController],
     };

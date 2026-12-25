@@ -4,7 +4,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { And, DataSource, LessThan, MoreThan, MoreThanOrEqual } from 'typeorm';
+import {
+  And,
+  DataSource,
+  In,
+  LessThan,
+  MoreThan,
+  MoreThanOrEqual,
+} from 'typeorm';
 import { WebhookSender } from '../webhooks/webhook-sender.js';
 import {
   type EventType,
@@ -107,6 +114,30 @@ export class PaymentsService {
       captured,
     });
     return payment;
+  }
+
+  /**
+   * Forgets orders with their payments and events, so old demo data doesn't
+   * pile up. A real provider would never do this. Unknown references are fine.
+   */
+  async deleteOrders(references: string[]): Promise<number> {
+    return this.database.transaction(async (manager) => {
+      const orders = await manager.find(ProviderOrder, {
+        where: { reference: In(references) },
+        order: { id: 'ASC' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const payments = await manager.findBy(ProviderPayment, {
+        order: { id: In(orders.map(({ id }) => id)) },
+      });
+      const paymentIds = payments.map(({ id }) => id);
+      await manager.delete(WebhookEvent, { paymentId: In(paymentIds) });
+      await manager.delete(ProviderPayment, { id: In(paymentIds) });
+      await manager.delete(ProviderOrder, {
+        id: In(orders.map(({ id }) => id)),
+      });
+      return orders.length;
+    });
   }
 
   private async getOrder(id: string): Promise<ProviderOrder> {

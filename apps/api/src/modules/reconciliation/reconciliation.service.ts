@@ -16,11 +16,9 @@ import { RepairService } from '../repair/repair.service.js';
 import { findMismatches } from '../rules/rules.js';
 import { readOrder } from '../rules/snapshot.js';
 import { waitingSince } from '../rules/waiting-period.js';
+import { withComparisonLock } from './comparison-lock.js';
 import { ReconciliationRun } from './run.entity.js';
 import { nextWindowStart, WIDE_WINDOW_MS } from './window.js';
-
-/** Any fixed number: it names the "only one comparison at a time" lock. */
-const LOCK_KEY = 7_306_001;
 
 @Injectable()
 export class ReconciliationService {
@@ -35,7 +33,7 @@ export class ReconciliationService {
 
   /** Called by the timer. Returns null if another worker is comparing now. */
   async runScheduled(now = new Date()): Promise<ReconciliationRun | null> {
-    return this.withLock(false, async () => {
+    return withComparisonLock(this.database, { wait: false }, async () => {
       await this.failAbandonedRuns();
       const runs = this.database.getRepository(ReconciliationRun);
       const lastRun = await runs.findOne({
@@ -69,7 +67,7 @@ export class ReconciliationService {
 
   /** Called by the queue for a run that an admin asked for. */
   async runQueued(runId: string): Promise<void> {
-    await this.withLock(true, async () => {
+    await withComparisonLock(this.database, { wait: true }, async () => {
       await this.failAbandonedRuns();
       const run = await this.database
         .getRepository(ReconciliationRun)
@@ -79,37 +77,6 @@ export class ReconciliationService {
         await this.compare(run);
       }
     });
-  }
-
-  /**
-   * An advisory lock on its own connection. It isn't a transaction, so it may
-   * be held during network calls, and PostgreSQL frees it if we crash.
-   */
-  private async withLock<T>(
-    wait: boolean,
-    work: () => Promise<T>,
-  ): Promise<T | null> {
-    const connection = this.database.createQueryRunner();
-    try {
-      if (wait) {
-        await connection.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
-      } else {
-        const [row] = (await connection.query(
-          'SELECT pg_try_advisory_lock($1) AS locked',
-          [LOCK_KEY],
-        )) as { locked: boolean }[];
-        if (!row?.locked) {
-          return null;
-        }
-      }
-      try {
-        return await work();
-      } finally {
-        await connection.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]);
-      }
-    } finally {
-      await connection.release();
-    }
   }
 
   /** We hold the lock, so a run that still says RUNNING was cut off. */

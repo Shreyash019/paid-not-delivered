@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import type { Env } from './config/env.js';
 import { SettingsModule } from './config/settings.module.js';
 import { databaseOptions } from './database/database-options.js';
+import { DemoWorkerModule } from './modules/demo/demo-worker.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
 import { ReconciliationWorkerModule } from './modules/reconciliation/reconciliation-worker.module.js';
 import { WebhookWorkerModule } from './modules/webhooks/webhook-worker.module.js';
@@ -23,6 +24,7 @@ export class WorkerModule {
         PaymentsModule.forRoot(env.PROVIDER_API_URL, env.PROVIDER_API_KEY),
         WebhookWorkerModule,
         ReconciliationWorkerModule,
+        DemoWorkerModule,
       ],
     };
   }
