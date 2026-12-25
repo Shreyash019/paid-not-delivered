@@ -3,6 +3,11 @@ import { NextResponse } from 'next/server';
 
 const COOKIE = 'demo_session';
 
+interface Session {
+  token: string;
+  expiresAt: string;
+}
+
 /**
  * Passes one browser request on to our API with the visitor's session. Runs
  * only on the server: the browser never sees the token or any key.
@@ -18,23 +23,26 @@ export async function forward(
 
     // No session yet, or it has expired: start a new one and try again.
     if (!response || response.status === 401) {
-      const started = await startSession();
-      if (!started) {
+      const started = await startSession(visitorAddress(await headers()));
+      if (started.status === 429) {
+        return passOn(started); // too many sessions: tell the visitor
+      }
+      if (!started.ok) {
         return unavailable();
       }
-      token = started.token;
+      const session = (await started.json()) as Session;
+      token = session.token;
       const isHttps = (await headers()).get('x-forwarded-proto') === 'https';
       store.set(COOKIE, token, {
         httpOnly: true,
         sameSite: 'strict',
         secure: isHttps,
         path: '/',
-        expires: new Date(started.expiresAt),
+        expires: new Date(session.expiresAt),
       });
       response = await call(path, token, init);
     }
-    const body: unknown = await response.json();
-    return NextResponse.json(body, { status: response.status });
+    return await passOn(response);
   } catch (error) {
     console.error('Demo API call failed:', error);
     return unavailable();
@@ -59,18 +67,26 @@ function call(
   });
 }
 
-async function startSession(): Promise<{
-  token: string;
-  expiresAt: string;
-} | null> {
-  const response = await fetch(apiUrl('/sessions'), {
+function startSession(address: string): Promise<Response> {
+  return fetch(apiUrl('/sessions'), {
     method: 'POST',
+    headers: { 'x-demo-client-ip': address },
     cache: 'no-store',
     signal: AbortSignal.timeout(5000),
   });
-  return response.ok
-    ? ((await response.json()) as { token: string; expiresAt: string })
-    : null;
+}
+
+/**
+ * The last address is the one our own proxy added. A visitor can write
+ * anything into the ones before it.
+ */
+function visitorAddress(received: Headers): string {
+  return received.get('x-forwarded-for')?.split(',').at(-1)?.trim() ?? '';
+}
+
+async function passOn(response: Response): Promise<NextResponse> {
+  const body: unknown = await response.json();
+  return NextResponse.json(body, { status: response.status });
 }
 
 function apiUrl(path: string): string {

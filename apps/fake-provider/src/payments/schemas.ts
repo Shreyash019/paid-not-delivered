@@ -18,6 +18,11 @@ export const listPaymentsSchema = z.strictObject({
 });
 export type ListPayments = z.output<typeof listPaymentsSchema>;
 
+export const deleteOrdersSchema = z.strictObject({
+  references: z.array(z.string().min(1).max(200)).min(1).max(100),
+});
+export type DeleteOrders = z.infer<typeof deleteOrdersSchema>;
+
 /** What happens to the webhooks of one payment. */
 export const webhookModes = [
   'normal',

@@ -228,6 +228,27 @@ describe('fake provider', () => {
     expect(response.body).toEqual({ payments: [], nextAfter: null });
   });
 
+  it('deletes only the named orders, with their payments, and can repeat it', async () => {
+    const gone = randomUUID();
+    const body = { reference: gone, amountMinor: 100, currency: 'INR' };
+    const created = await post('/v1/orders', body).expect(201);
+    const { id } = created.body as { id: string };
+    await pay({ orderId: id, webhook: 'lose' });
+    const kept = await newOrder();
+    await pay({ orderId: kept, webhook: 'lose' });
+
+    for (const deleted of [1, 0]) {
+      const response = await request(app.getHttpServer())
+        .delete('/test/orders')
+        .set(auth)
+        .send({ references: [gone, 'never-existed'] })
+        .expect(200);
+      expect(response.body).toEqual({ deleted });
+    }
+    await get(`/v1/orders/${id}/payments`).expect(404);
+    expect(await paymentsOf(kept)).toHaveLength(1);
+  });
+
   it('refuses calls without the API key', async () => {
     const server = app.getHttpServer();
     await request(server).get('/v1/payments').expect(401);

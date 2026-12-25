@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import request from 'supertest';
 import { DemoSession } from '../src/modules/demo/demo.entities.js';
 import { ReconciliationRun } from '../src/modules/reconciliation/run.entity.js';
@@ -20,6 +21,9 @@ interface State {
   orders: DemoOrder[];
 }
 
+const randomIp = () =>
+  `10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}`;
+
 describe('demo', () => {
   let system: System;
 
@@ -35,9 +39,10 @@ describe('demo', () => {
     system.env.DEMO_ENABLED = true;
   });
 
-  async function newVisitor() {
+  async function newVisitor(ip = randomIp()) {
     const started = await request(system.server)
       .post('/v1/demo/sessions')
+      .set('x-demo-client-ip', ip)
       .expect(201);
     const { token } = started.body as { token: string };
     const auth = { authorization: `Bearer ${token}` };

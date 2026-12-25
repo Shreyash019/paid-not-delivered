@@ -9,7 +9,9 @@ const REFRESH_MS = 2000;
 
 export function Demo() {
   const [state, setState] = useState<DemoState | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Kept apart, so the next refresh doesn't hide why a button failed.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Scenario | 'check' | null>(null);
   const loading = useRef(false);
 
@@ -18,9 +20,9 @@ export function Demo() {
     loading.current = true;
     try {
       setState(await request<DemoState>('/api/state'));
-      setError(null);
+      setLoadError(null);
     } catch (cause) {
-      setError(messageOf(cause));
+      setLoadError(messageOf(cause));
     } finally {
       loading.current = false;
     }
@@ -36,7 +38,7 @@ export function Demo() {
 
   async function act(name: Scenario | 'check', path: string, body?: object) {
     setBusy(name);
-    setError(null);
+    setActionError(null);
     try {
       await request(path, {
         method: 'POST',
@@ -44,7 +46,7 @@ export function Demo() {
       });
       await refresh();
     } catch (cause) {
-      setError(messageOf(cause));
+      setActionError(messageOf(cause));
     } finally {
       setBusy(null);
     }
@@ -54,6 +56,7 @@ export function Demo() {
     busy === 'check' ||
     state?.lastCheck?.state === 'QUEUED' ||
     state?.lastCheck?.state === 'RUNNING';
+  const error = actionError ?? loadError;
   const hasOrders = (state?.orders.length ?? 0) > 0;
 
   return (
@@ -107,7 +110,7 @@ export function Demo() {
 
       <section aria-labelledby="purchases">
         <h2 id="purchases">Your purchases</h2>
-        {!hasOrders && (
+        {!hasOrders && (state || !error) && (
           <p className="empty">
             {state ? 'Nothing yet. Pick a purchase above.' : 'Loading…'}
           </p>
