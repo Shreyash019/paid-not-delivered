@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { ZodBodyPipe } from '../../common/zod-body.pipe.js';
-import { OrdersService, type OrderWithAccess } from './orders.service.js';
+import { OrdersService, type OrderDetails } from './orders.service.js';
 
 // Strict: a request that sends its own amount is refused, not ignored.
 const createOrderSchema = z.strictObject({
@@ -40,7 +40,7 @@ export class OrdersController {
   }
 }
 
-function toResponse({ order, access }: OrderWithAccess) {
+function toResponse({ order, payments, access }: OrderDetails) {
   return {
     id: order.id,
     customerId: order.customerId,
@@ -51,6 +51,12 @@ function toResponse({ order, access }: OrderWithAccess) {
     // null means the customer can't pay yet: call retry-provider.
     providerOrderId: order.providerOrderId,
     createdAt: order.createdAt.toISOString(),
+    payments: payments.map((payment) => ({
+      id: payment.id,
+      amountMinor: payment.amountMinor,
+      currency: payment.currency,
+      state: payment.state,
+    })),
     access: access && {
       state: access.state,
       grantedAt: access.grantedAt.toISOString(),
