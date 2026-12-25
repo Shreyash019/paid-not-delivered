@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+
+# Optional native speed-ups for test tools. They work without these scripts.
+allowBuilds:
+  '@parcel/watcher': false
+  cpu-features: false
+  protobufjs: false
+  ssh2: false
