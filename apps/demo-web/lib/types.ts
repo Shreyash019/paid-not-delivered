@@ -37,37 +37,10 @@ export interface TimelineEntry {
   detail: string;
 }
 
-export const scenarios = [
-  {
-    id: 'normal',
-    title: 'Normal purchase',
-    hint: 'Everything works',
-  },
-  {
-    id: 'lost_webhook',
-    title: 'Lose the webhook',
-    hint: 'We never hear about the payment',
-  },
-  {
-    id: 'repeated_webhook',
-    title: 'Send it five times',
-    hint: 'The same message, repeated',
-  },
-  {
-    id: 'wrong_order',
-    title: 'Wrong message order',
-    hint: '“Captured” arrives before “authorized”',
-  },
-  {
-    id: 'wrong_amount',
-    title: 'Pay the wrong amount',
-    hint: 'Pays ₹1 instead of the full price',
-  },
-  {
-    id: 'paid_twice',
-    title: 'Pay twice',
-    hint: 'Two payments for one order',
-  },
-] as const;
-
-export type Scenario = (typeof scenarios)[number]['id'];
+export type Scenario =
+  | 'normal'
+  | 'lost_webhook'
+  | 'repeated_webhook'
+  | 'wrong_order'
+  | 'wrong_amount'
+  | 'paid_twice';

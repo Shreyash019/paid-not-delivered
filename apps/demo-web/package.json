@@ -5,6 +5,7 @@
   "scripts": {
     "build": "NEXT_TELEMETRY_DISABLED=1 next build",
     "typecheck": "NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
+    "test": "node --test \"lib/*.spec.ts\"",
     "start": "NEXT_TELEMETRY_DISABLED=1 node --env-file-if-exists=../../.env node_modules/next/dist/bin/next start -p ${DEMO_WEB_PORT:-3001}"
   },
   "dependencies": {
