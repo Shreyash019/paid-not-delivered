@@ -1,4 +1,4 @@
-import type { EntityManager } from 'typeorm';
+import { type EntityManager, IsNull } from 'typeorm';
 import { Order } from '../orders/order.entity.js';
 import { Payment, type PaymentState } from './payment.entity.js';
 
@@ -38,6 +38,14 @@ export async function savePayment(
     provider: reported.provider,
     providerPaymentId: reported.providerPaymentId,
   };
+  if (order) {
+    // The payment may have been saved before we knew the provider's order id.
+    await manager.update(
+      Payment,
+      { ...key, orderId: IsNull() },
+      { orderId: order.id },
+    );
+  }
   if (reported.state === 'CAPTURED') {
     // Only forwards. A late "authorized" message never undoes a capture.
     await manager.update(
@@ -52,4 +60,19 @@ export async function savePayment(
     );
   }
   return manager.findOneByOrFail(Payment, key);
+}
+
+/**
+ * Saves a payment that came from the provider's API, not from a webhook. The
+ * API has the last word on the amount.
+ */
+export async function saveCheckedPayment(
+  manager: EntityManager,
+  reported: ReportedPayment,
+): Promise<Payment> {
+  const payment = await savePayment(manager, reported);
+  payment.amountMinor = reported.amountMinor;
+  payment.currency = reported.currency;
+  payment.lastCheckedAt = new Date();
+  return manager.save(payment);
 }

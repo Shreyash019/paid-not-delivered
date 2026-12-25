@@ -11,6 +11,7 @@ import { Order } from '../src/modules/orders/order.entity.js';
 
 export const courseId = '01900000-0000-7000-8000-000000000001';
 export const secret = 'test-secret';
+export const adminKey = 'test-admin-key';
 
 export function testEnv(databaseUrl: string, redisUrl: string): Env {
   return {
@@ -19,6 +20,9 @@ export function testEnv(databaseUrl: string, redisUrl: string): Env {
     PROVIDER_API_URL: 'http://127.0.0.1:1', // not called in these tests
     PROVIDER_API_KEY: 'unused',
     PROVIDER_WEBHOOK_SECRET: secret,
+    ADMIN_API_KEY: adminKey,
+    RECONCILE_EVERY_SECONDS: 3600, // tests start runs themselves
+    RECONCILE_WAITING_SECONDS: 0,
     API_PORT: 3000,
   };
 }

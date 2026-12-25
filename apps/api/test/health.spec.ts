@@ -30,6 +30,7 @@ describe('project setup', () => {
       PROVIDER_API_URL: 'http://127.0.0.1:1', // not called in these tests
       PROVIDER_API_KEY: 'unused',
       PROVIDER_WEBHOOK_SECRET: 'unused',
+      ADMIN_API_KEY: 'unused',
     });
     const testing = await Test.createTestingModule({
       imports: [AppModule.forRoot(env)],

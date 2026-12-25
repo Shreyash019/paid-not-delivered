@@ -6,11 +6,17 @@ const valid = {
   PROVIDER_API_URL: 'http://localhost:4000',
   PROVIDER_API_KEY: 'key',
   PROVIDER_WEBHOOK_SECRET: 'webhook-key',
+  ADMIN_API_KEY: 'admin-key',
 };
 
 describe('loadEnv', () => {
   it('reads valid settings and uses the default port', () => {
-    expect(loadEnv(valid)).toEqual({ ...valid, API_PORT: 3000 });
+    expect(loadEnv(valid)).toEqual({
+      ...valid,
+      API_PORT: 3000,
+      RECONCILE_EVERY_SECONDS: 300,
+      RECONCILE_WAITING_SECONDS: 300,
+    });
   });
 
   it('names the missing setting', () => {
