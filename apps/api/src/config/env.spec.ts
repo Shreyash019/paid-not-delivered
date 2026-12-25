@@ -5,6 +5,7 @@ const valid = {
   REDIS_URL: 'redis://localhost:6379',
   PROVIDER_API_URL: 'http://localhost:4000',
   PROVIDER_API_KEY: 'key',
+  PROVIDER_WEBHOOK_SECRET: 'webhook-key',
 };
 
 describe('loadEnv', () => {

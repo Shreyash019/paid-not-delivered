@@ -1,17 +1,24 @@
 import type { DataSourceOptions } from 'typeorm';
 import { CourseAccess } from '../modules/access/course-access.entity.js';
+import { AuditEvent } from '../modules/audit/audit-event.entity.js';
 import { Course } from '../modules/courses/course.entity.js';
 import { Order } from '../modules/orders/order.entity.js';
+import { Payment } from '../modules/payments/payment.entity.js';
+import { WebhookEvent } from '../modules/webhooks/webhook-event.entity.js';
 import { OrdersCoursesAccess1766700000000 } from './migrations/1766700000000-orders-courses-access.js';
+import { PaymentsWebhooksAudit1766720000000 } from './migrations/1766720000000-payments-webhooks-audit.js';
 
 /** Shared by the API, the worker, the migration command and the tests. */
 export function databaseOptions(url: string): DataSourceOptions {
   return {
     type: 'postgres',
     url,
-    entities: [Course, Order, CourseAccess],
+    entities: [Course, Order, CourseAccess, Payment, WebhookEvent, AuditEvent],
     // Add each new migration class here, oldest first.
-    migrations: [OrdersCoursesAccess1766700000000],
+    migrations: [
+      OrdersCoursesAccess1766700000000,
+      PaymentsWebhooksAudit1766720000000,
+    ],
     // The schema changes only through migrations, run by `pnpm db:migrate`.
     synchronize: false,
     migrationsRun: false,

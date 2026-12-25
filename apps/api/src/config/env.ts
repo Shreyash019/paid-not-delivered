@@ -5,6 +5,7 @@ const envSchema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   PROVIDER_API_URL: z.url({ protocol: /^https?$/ }),
   PROVIDER_API_KEY: z.string().min(1),
+  PROVIDER_WEBHOOK_SECRET: z.string().min(1),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
 });
 

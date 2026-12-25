@@ -1,9 +1,13 @@
 packages:
   - apps/*
 
-# Optional native speed-ups for test tools. They work without these scripts.
+# Optional native speed-ups. They work without these scripts.
 allowBuilds:
   '@parcel/watcher': false
   cpu-features: false
+  msgpackr-extract: false
   protobufjs: false
   ssh2: false
+
+minimumReleaseAgeExclude:
+  - bullmq@6.9.2

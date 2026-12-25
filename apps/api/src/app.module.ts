@@ -1,23 +1,35 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { Redis } from 'ioredis';
 import type { Env } from './config/env.js';
 import { databaseOptions } from './database/database-options.js';
 import { HealthController } from './health/health.controller.js';
 import { OrdersModule } from './modules/orders/orders.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
+import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
 import { RedisModule } from './redis/redis.module.js';
 
 /** The HTTP process, started by main.ts. */
 @Module({})
 export class AppModule {
   static forRoot(env: Env): DynamicModule {
+    const redis = RedisModule.forRoot(env.REDIS_URL);
     return {
       module: AppModule,
       imports: [
         TypeOrmModule.forRoot(databaseOptions(env.DATABASE_URL)),
-        RedisModule.forRoot(env.REDIS_URL),
+        redis,
+        // The queue shares this connection: it fails fast while Redis is down,
+        // and it always closes on shutdown.
+        BullModule.forRootAsync({
+          imports: [redis],
+          inject: [Redis],
+          useFactory: (connection: Redis) => ({ connection }),
+        }),
         PaymentsModule.forRoot(env.PROVIDER_API_URL, env.PROVIDER_API_KEY),
         OrdersModule,
+        WebhooksModule.forRoot(env.PROVIDER_WEBHOOK_SECRET),
       ],
       controllers: [HealthController],
     };
