@@ -34,6 +34,11 @@ export class OrdersController {
     return toResponse(await this.orders.retryProvider(id));
   }
 
+  @Get(':id/timeline')
+  async timeline(@Param('id', ParseUUIDPipe) id: string) {
+    return { timeline: await this.orders.timeline(id) };
+  }
+
   @Get(':id')
   async get(@Param('id', ParseUUIDPipe) id: string) {
     return toResponse(await this.orders.get(id));

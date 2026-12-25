@@ -6,13 +6,14 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
 import { AccessService } from '../access/access.service.js';
 import type { CourseAccess } from '../access/course-access.entity.js';
 import { Course } from '../courses/course.entity.js';
 import { Payment } from '../payments/payment.entity.js';
 import { ProviderClient } from '../payments/provider-client.js';
 import { Order } from './order.entity.js';
+import { readTimeline, type TimelineEntry } from './order-timeline.js';
 
 export interface OrderDetails {
   order: Order;
@@ -30,6 +31,7 @@ export class OrdersService {
     @InjectRepository(Payment) private readonly payments: Repository<Payment>,
     private readonly access: AccessService,
     private readonly provider: ProviderClient,
+    private readonly database: DataSource,
   ) {}
 
   async create(customerId: string, courseId: string): Promise<OrderDetails> {
@@ -53,6 +55,11 @@ export class OrdersService {
     // On failure the order stays PENDING: the provider may have accepted it.
     await this.registerWithProvider(order);
     return { order, payments: [], access: null };
+  }
+
+  async timeline(id: string): Promise<TimelineEntry[]> {
+    const { order } = await this.get(id);
+    return readTimeline(this.database, order);
   }
 
   async retryProvider(id: string): Promise<OrderDetails> {

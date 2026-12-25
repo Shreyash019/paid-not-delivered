@@ -3,10 +3,13 @@ import { BullModule } from '@nestjs/bullmq';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Redis } from 'ioredis';
 import type { Env } from './config/env.js';
+import { SettingsModule } from './config/settings.module.js';
 import { databaseOptions } from './database/database-options.js';
 import { HealthController } from './health/health.controller.js';
+import { CasesModule } from './modules/cases/cases.module.js';
 import { OrdersModule } from './modules/orders/orders.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
+import { ReconciliationModule } from './modules/reconciliation/reconciliation.module.js';
 import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
 import { RedisModule } from './redis/redis.module.js';
 
@@ -18,6 +21,7 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [
+        SettingsModule.forRoot(env),
         TypeOrmModule.forRoot(databaseOptions(env.DATABASE_URL)),
         redis,
         // The queue shares this connection: it fails fast while Redis is down,
@@ -30,6 +34,8 @@ export class AppModule {
         PaymentsModule.forRoot(env.PROVIDER_API_URL, env.PROVIDER_API_KEY),
         OrdersModule,
         WebhooksModule.forRoot(env.PROVIDER_WEBHOOK_SECRET),
+        ReconciliationModule,
+        CasesModule,
       ],
       controllers: [HealthController],
     };

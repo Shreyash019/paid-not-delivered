@@ -6,6 +6,11 @@ const envSchema = z.object({
   PROVIDER_API_URL: z.url({ protocol: /^https?$/ }),
   PROVIDER_API_KEY: z.string().min(1),
   PROVIDER_WEBHOOK_SECRET: z.string().min(1),
+  ADMIN_API_KEY: z.string().min(1),
+  /** How often the worker compares payments, orders and access. */
+  RECONCILE_EVERY_SECONDS: z.coerce.number().int().min(1).default(300),
+  /** A mismatch younger than this may still fix itself, so leave it alone. */
+  RECONCILE_WAITING_SECONDS: z.coerce.number().int().min(0).default(300),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
 });
 
