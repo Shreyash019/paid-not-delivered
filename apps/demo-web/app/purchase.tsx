@@ -2,68 +2,53 @@
 
 import { useEffect, useState } from 'react';
 import { time } from '../lib/format';
-import { explain, type Step, type Tone } from '../lib/outcome';
+import { explain } from '../lib/outcome';
 import { textOf } from '../lib/scenarios';
 import { describeEntry } from '../lib/timeline';
 import type { DemoOrder, TimelineEntry } from '../lib/types';
+import { ToneIcon } from './icons';
 
-const marks: Record<Tone, string> = {
-  good: '✓',
-  review: '!',
-  problem: '✕',
-  waiting: '…',
-};
-
-export function Purchase(props: {
-  order: DemoOrder;
-  waitingSeconds: number;
-  isNewest: boolean;
-}) {
-  const { order, waitingSeconds, isNewest } = props;
-  const { tone, label, title, why, next, steps } = explain(
+export function Purchase(props: { order: DemoOrder; waitingSeconds: number }) {
+  const { order, waitingSeconds } = props;
+  const { tone, label, title, why, next, result, steps } = explain(
     order,
     waitingSeconds,
   );
   const scenario = textOf(order.scenario);
 
   return (
-    <li>
-      <details className={`purchase ${tone}`} open={isNewest}>
-        <summary>
-          <h3>{scenario?.title}</h3>
-          <time dateTime={order.createdAt}>{time(order.createdAt)}</time>
-          <span className="label">{label}</span>
-        </summary>
-        {order.paid.length > 0 && <p className="did">{scenario?.did}</p>}
-        <ol className="path" aria-label="From the payment to the course">
-          {steps.map((step) => (
-            <PathStep key={step.name} step={step} />
-          ))}
-        </ol>
-        <div className="outcome">
-          <h4>{title}</h4>
+    <li className="purchase">
+      <div className="name">
+        <h3>{scenario?.title}</h3>
+        <time dateTime={order.createdAt}>{time(order.createdAt)}</time>
+      </div>
+      <dl className="steps">
+        {steps.map((step) => (
+          <div key={step.name}>
+            <dt>{step.name}</dt>
+            <dd className={step.tone}>
+              <ToneIcon tone={step.tone} />
+              {step.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className={`status ${tone}`}>{label}</p>
+      <p className="why">
+        <strong>{title}.</strong> {why}
+        {tone === 'good' && scenario?.lesson && ` ${scenario.lesson}`}
+      </p>
+      <div className="next">
+        <p>
+          <span>Next</span> {next}
+        </p>
+        {result && (
           <p>
-            {why}
-            {tone === 'good' && scenario?.lesson && ` ${scenario.lesson}`}
+            <span>Then</span> {result}
           </p>
-          <p>
-            <strong>Next:</strong> {next}
-          </p>
-        </div>
-        <Timeline order={order} />
-      </details>
-    </li>
-  );
-}
-
-function PathStep({ step }: { step: Step }) {
-  return (
-    <li className={step.tone}>
-      <span className="mark" aria-hidden="true">
-        {marks[step.tone]}
-      </span>
-      <span className="step-name">{step.name}</span>
-      <strong>{step.value}</strong>
+        )}
+      </div>
+      <Timeline order={order} />
     </li>
   );
 }
@@ -98,16 +83,14 @@ function Timeline({ order }: { order: DemoOrder }) {
       className="timeline"
       onToggle={(event) => setIsOpen(event.currentTarget.open)}
     >
-      <summary>Every step, with times</summary>
+      <summary>Show every step</summary>
       {failed && <p>The steps could not be loaded.</p>}
       <ol>
         {entries.map((entry, index) => (
           <li key={index}>
             <time dateTime={entry.at}>{time(entry.at)}</time>
-            <span>
-              {describeEntry(entry, entries.slice(0, index))}{' '}
-              <code>{entry.what}</code>
-            </span>
+            <span>{describeEntry(entry, entries.slice(0, index))}</span>
+            <code>{entry.what}</code>
           </li>
         ))}
       </ol>

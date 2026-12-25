@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { explain } from './outcome.ts';
+import { countOutcomes, explain } from './outcome.ts';
 import { describeEntry } from './timeline.ts';
 import type { DemoCase, DemoOrder } from './types.ts';
 
@@ -32,8 +32,8 @@ const found = (state: DemoCase['state']): DemoCase => ({
 });
 
 const read = (changes: Partial<DemoOrder>) => {
-  const { tone, label, title, next } = explain(order(changes), 5);
-  return { tone, label, text: `${title}. ${next}` };
+  const { tone, label, title, next, result } = explain(order(changes), 5);
+  return { tone, label, text: `${title}. ${next} ${result ?? ''}` };
 };
 const locked = { state: 'PENDING', hasAccess: false } as const;
 
@@ -59,10 +59,19 @@ void test('a lost message is a problem until the check repairs it', () => {
 
 void test('a second payment never reads as "nothing happened"', () => {
   const twice = { paid: [paid(), paid()], paymentsKnown: 2 };
-  assert.match(read(twice).text, /Course open, but ₹5,000 too much.*Run the/);
+  assert.match(
+    read(twice).text,
+    /Course open, but ₹5,000 too much.*Run the check/,
+  );
   const reviewed = read({ ...twice, cases: [found('IN_REVIEW')] });
-  assert.equal(reviewed.label, 'Needs a person');
-  assert.match(reviewed.text, /A person decides.*no refunds/);
+  assert.equal(reviewed.label, 'Refund needed');
+  assert.match(
+    reviewed.text,
+    /Support refunds the extra ₹5,000 .*keeps the course and has paid ₹5,000 once/,
+  );
+  // The second message is still on its way.
+  const [, shopKnows] = explain(order({ ...twice, paymentsKnown: 1 }), 5).steps;
+  assert.equal(shopKnows?.value, '1 of 2 payments');
   // Possible when both messages were lost: the check won't choose one.
   assert.match(read({ ...twice, ...locked }).text, /Course locked/);
 });
@@ -72,7 +81,7 @@ void test('a wrong amount stays locked, before and after the check', () => {
   assert.match(read(wrong).text, /Course locked.*Run the check/);
   assert.match(
     read({ ...wrong, cases: [found('IN_REVIEW')] }).text,
-    /A person decides what happens with the ₹1\./,
+    /Support refunds the ₹1 .*can buy again for ₹5,000/,
   );
 });
 
@@ -100,4 +109,27 @@ void test('only a late "money reserved" message is called late', () => {
     describeEntry(reserved, [reserved, message('payment.captured')]),
     /late/,
   );
+});
+
+void test('the totals say what is left to do', () => {
+  const twice = { paid: [paid(), paid()], paymentsKnown: 2 };
+  assert.deepEqual(countOutcomes([]), { open: 0, check: 0, support: 0 });
+  assert.deepEqual(
+    countOutcomes([
+      order(),
+      order({ cases: [found('VERIFIED')] }),
+      order({ ...locked, paymentsKnown: 0 }),
+      order(twice),
+      order({ ...twice, cases: [found('IN_REVIEW')] }),
+    ]),
+    { open: 4, check: 2, support: 1 },
+  );
+});
+
+void test('a closed case asks for nothing more', () => {
+  const closed = { cases: [found('CLOSED')], paymentsKnown: 2 };
+  const { label, text } = read({ ...closed, paid: [paid(), paid()] });
+  assert.equal(label, 'Closed');
+  assert.match(text, /Support has closed this case/);
+  assert.doesNotMatch(text, /Run the check/);
 });

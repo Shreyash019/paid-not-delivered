@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { countOutcomes, stepNames, type Tone } from '../lib/outcome';
 import { groups } from '../lib/scenarios';
 import type { DemoState, Scenario } from '../lib/types';
 import { Purchase } from './purchase';
@@ -59,28 +60,21 @@ export function Demo() {
   const error = actionError ?? loadError;
   const hasOrders = (state?.orders.length ?? 0) > 0;
 
-  return (
-    <>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+  const orders = state?.orders ?? [];
+  const counts = countOutcomes(orders);
 
-      <section aria-labelledby="buy">
-        <h2 id="buy">1. Make a purchase</h2>
-        <p className="note">
-          Pick what goes wrong. Everything after the click is the real system.
-        </p>
-        <div className="groups">
-          {groups.map((group) => (
-            <div key={group.title} className={`group ${group.tone}`}>
-              <h3>{group.title}</h3>
+  return (
+    <main>
+      <section className="simulate" aria-labelledby="simulate">
+        <h2 id="simulate">Simulate a purchase</h2>
+        {groups.map((group) => (
+          <div key={group.title} className="group">
+            <h3 className={group.tone}>{group.title}</h3>
+            <div className="scenarios">
               {group.scenarios.map(({ id, title, hint }) => (
                 <button
                   key={id}
                   type="button"
-                  className="scenario"
                   disabled={
                     !state || busy !== null || state.purchasesLeft === 0
                   }
@@ -94,22 +88,38 @@ export function Demo() {
                 </button>
               ))}
             </div>
-          ))}
-        </div>
+          </div>
+        ))}
         {state && state.purchasesLeft <= 5 && (
-          <p className="note">
+          <p className="left">
             {state.purchasesLeft} of 20 purchases left in this session.
           </p>
         )}
+        <div className="rule">
+          <h3>When does a course open?</h3>
+          <p>
+            Only for one payment of exactly the right price. A wrong or extra
+            payment goes to support for a refund.
+          </p>
+          <p>A refund is never automatic, because it can’t be undone.</p>
+        </div>
+        <p className="left">
+          This demo uses a fake payment provider and no real money, so nobody
+          makes these refunds.
+        </p>
       </section>
 
-      <section aria-labelledby="check">
-        <h2 id="check">2. Run the check</h2>
-        <p className="note">
-          It compares what the provider, the order and the course access say.
-          Clear cases are repaired. Unclear ones go to a person.
-        </p>
-        <div className="check">
+      <section className="results" aria-labelledby="purchases">
+        <div className="toolbar">
+          <div>
+            <h2 id="purchases">Purchases</h2>
+            <p role="status">{checkNote(state, checking)}</p>
+          </div>
+          <dl className="counts">
+            <Count name="Course open" value={counts.open} tone="good" />
+            <Count name="Need a check" value={counts.check} tone="problem" />
+            <Count name="Need support" value={counts.support} tone="review" />
+          </dl>
           <button
             type="button"
             className="primary"
@@ -118,38 +128,81 @@ export function Demo() {
           >
             {checking ? 'Checking…' : 'Run check'}
           </button>
-          <p className="note" role="status">
-            {checkNote(state, checking)}
-          </p>
         </div>
+
+        {hasOrders ? (
+          <div className="table">
+            <div className="columns" aria-hidden="true">
+              <span>Purchase</span>
+              {stepNames.map((name) => (
+                <span key={name}>{name}</span>
+              ))}
+              <span>Status</span>
+            </div>
+            <ul>
+              {orders.map((order) => (
+                <Purchase
+                  key={order.id}
+                  order={order}
+                  waitingSeconds={state?.waitingSeconds ?? 0}
+                />
+              ))}
+            </ul>
+          </div>
+        ) : (
+          (state || !error) && (
+            <div className="empty">
+              {state ? <Introduction /> : <p>Loading…</p>}
+            </div>
+          )
+        )}
       </section>
 
-      <section aria-labelledby="purchases">
-        <h2 id="purchases">3. See what happened</h2>
-        {!hasOrders && (state || !error) && (
-          <p className="empty">
-            {state ? 'Nothing yet. Make a purchase above.' : 'Loading…'}
-          </p>
-        )}
-        <ul className="purchases">
-          {state?.orders.map((order, index) => (
-            <Purchase
-              key={order.id}
-              order={order}
-              waitingSeconds={state.waitingSeconds}
-              isNewest={index === 0}
-            />
-          ))}
-        </ul>
-      </section>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </main>
+  );
+}
+
+function Count(props: { name: string; value: number; tone: Tone }) {
+  return (
+    <div className={props.value > 0 ? props.tone : ''}>
+      <dt>{props.name}</dt>
+      <dd>{props.value}</dd>
+    </div>
+  );
+}
+
+function Introduction() {
+  return (
+    <>
+      <h3>No purchases yet</h3>
+      <ol>
+        <li>
+          <strong>Simulate a purchase.</strong> Start with “Lost message”: you
+          pay, but the shop never hears about it.
+        </li>
+        <li>
+          <strong>Run the check.</strong> It compares what the payment provider,
+          the order and the course access say.
+        </li>
+        <li>
+          <strong>Read the result.</strong> Clear cases are repaired. Wrong or
+          extra payments go to support for a refund.
+        </li>
+      </ol>
     </>
   );
 }
 
 function checkNote(state: DemoState | null, checking: boolean): string {
   if (!state) return '';
+  if (state.orders.length === 0) return 'What you simulate appears here.';
   if (checking) return 'Comparing payments, orders and access…';
-  const wait = `Payments from the last ${state.waitingSeconds} seconds are skipped, because their message may still arrive. A real shop would wait minutes.`;
+  const wait = `Payments from the last ${state.waitingSeconds} seconds are skipped: their message may still arrive.`;
   switch (state.lastCheck?.state) {
     case 'FAILED':
       return 'The last check failed, so it changed nothing. Try again.';

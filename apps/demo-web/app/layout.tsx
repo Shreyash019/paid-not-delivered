@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';
+import { applySavedTheme } from './theme-script';
 
 export const metadata: Metadata = {
   title: 'Paid but Not Delivered: demo',
@@ -10,7 +11,11 @@ export const metadata: Metadata = {
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    // The script sets data-theme before React starts, so React must accept it.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: applySavedTheme }} />
+      </head>
       <body>{children}</body>
     </html>
   );
