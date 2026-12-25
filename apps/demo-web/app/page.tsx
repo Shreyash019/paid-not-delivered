@@ -6,9 +6,14 @@ export default function Page() {
       <header>
         <h1>Paid, but not delivered</h1>
         <p className="lead">
-          A student pays for a course, but the shop never hears about it. Break
-          a purchase below, then run the check to see what gets repaired and
-          what goes to a person.
+          A student pays for a course, but the shop misses the message and the
+          course stays locked. This system finds such purchases and repairs the
+          clear ones.
+        </p>
+        <p className="rule">
+          <strong>The rule:</strong> a course opens only for exactly one
+          completed payment of exactly the right price. Everything else goes to
+          a person.
         </p>
       </header>
       <Demo />

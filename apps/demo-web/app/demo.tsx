@@ -1,9 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { type DemoState, type Scenario, scenarios } from '../lib/types';
+import { groups } from '../lib/scenarios';
+import type { DemoState, Scenario } from '../lib/types';
 import { Purchase } from './purchase';
-import { ReviewList } from './review-list';
 
 const REFRESH_MS = 2000;
 
@@ -61,21 +61,39 @@ export function Demo() {
 
   return (
     <>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+
       <section aria-labelledby="buy">
         <h2 id="buy">1. Make a purchase</h2>
-        <div className="scenarios">
-          {scenarios.map(({ id, title, hint }) => (
-            <button
-              key={id}
-              type="button"
-              className="scenario"
-              disabled={!state || busy !== null || state.purchasesLeft === 0}
-              aria-busy={busy === id}
-              onClick={() => void act(id, '/api/purchases', { scenario: id })}
-            >
-              <strong>{busy === id ? 'Paying…' : title}</strong>
-              <span>{hint}</span>
-            </button>
+        <p className="note">
+          Pick what goes wrong. Everything after the click is the real system.
+        </p>
+        <div className="groups">
+          {groups.map((group) => (
+            <div key={group.title} className={`group ${group.tone}`}>
+              <h3>{group.title}</h3>
+              {group.scenarios.map(({ id, title, hint }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="scenario"
+                  disabled={
+                    !state || busy !== null || state.purchasesLeft === 0
+                  }
+                  aria-busy={busy === id}
+                  onClick={() =>
+                    void act(id, '/api/purchases', { scenario: id })
+                  }
+                >
+                  <strong>{busy === id ? 'Paying…' : title}</strong>
+                  <span>{hint}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </div>
         {state && state.purchasesLeft <= 5 && (
@@ -87,6 +105,10 @@ export function Demo() {
 
       <section aria-labelledby="check">
         <h2 id="check">2. Run the check</h2>
+        <p className="note">
+          It compares what the provider, the order and the course access say.
+          Clear cases are repaired. Unclear ones go to a person.
+        </p>
         <div className="check">
           <button
             type="button"
@@ -102,27 +124,24 @@ export function Demo() {
         </div>
       </section>
 
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-
       <section aria-labelledby="purchases">
-        <h2 id="purchases">Your purchases</h2>
+        <h2 id="purchases">3. See what happened</h2>
         {!hasOrders && (state || !error) && (
           <p className="empty">
-            {state ? 'Nothing yet. Pick a purchase above.' : 'Loading…'}
+            {state ? 'Nothing yet. Make a purchase above.' : 'Loading…'}
           </p>
         )}
         <ul className="purchases">
-          {state?.orders.map((order) => (
-            <Purchase key={order.id} order={order} />
+          {state?.orders.map((order, index) => (
+            <Purchase
+              key={order.id}
+              order={order}
+              waitingSeconds={state.waitingSeconds}
+              isNewest={index === 0}
+            />
           ))}
         </ul>
       </section>
-
-      <ReviewList orders={state?.orders ?? []} />
     </>
   );
 }
@@ -130,7 +149,7 @@ export function Demo() {
 function checkNote(state: DemoState | null, checking: boolean): string {
   if (!state) return '';
   if (checking) return 'Comparing payments, orders and access…';
-  const wait = `Payments younger than ${state.waitingSeconds} seconds are skipped, because their message may still arrive. A real shop would wait minutes.`;
+  const wait = `Payments from the last ${state.waitingSeconds} seconds are skipped, because their message may still arrive. A real shop would wait minutes.`;
   switch (state.lastCheck?.state) {
     case 'FAILED':
       return 'The last check failed, so it changed nothing. Try again.';

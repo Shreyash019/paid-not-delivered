@@ -1,147 +1,123 @@
 'use client';
 
-import { useState } from 'react';
-import {
-  type DemoCase,
-  type DemoOrder,
-  scenarios,
-  type TimelineEntry,
-} from '../lib/types';
-import { money, time } from '../lib/format';
+import { useEffect, useState } from 'react';
+import { time } from '../lib/format';
+import { explain, type Step, type Tone } from '../lib/outcome';
+import { textOf } from '../lib/scenarios';
+import { describeEntry } from '../lib/timeline';
+import type { DemoOrder, TimelineEntry } from '../lib/types';
 
-type Tone = 'good' | 'bad' | 'waiting';
+const marks: Record<Tone, string> = {
+  good: '✓',
+  review: '!',
+  problem: '✕',
+  waiting: '…',
+};
 
-export function Purchase({ order }: { order: DemoOrder }) {
-  const title = scenarios.find(({ id }) => id === order.scenario)?.title;
-  const paymentsAreKnown = order.paymentsKnown >= order.paid.length;
-  const isWrongAmount = order.paid.some(
-    (payment) =>
-      payment.amountMinor !== order.amountMinor ||
-      payment.currency !== order.currency,
+export function Purchase(props: {
+  order: DemoOrder;
+  waitingSeconds: number;
+  isNewest: boolean;
+}) {
+  const { order, waitingSeconds, isNewest } = props;
+  const { tone, label, title, why, next, steps } = explain(
+    order,
+    waitingSeconds,
   );
+  const scenario = textOf(order.scenario);
 
   return (
-    <li className="purchase">
-      <div className="purchase-head">
-        <h3>{title}</h3>
-        <time dateTime={order.createdAt}>{time(order.createdAt)}</time>
-      </div>
-      <dl className="columns">
-        <Column
-          name="Payment"
-          tone={
-            order.paid.length === 0
-              ? 'waiting'
-              : order.paid.length > 1 || isWrongAmount || !paymentsAreKnown
-                ? 'bad'
-                : 'good'
-          }
-          value={
-            order.paid.length === 0
-              ? 'Not paid'
-              : order.paid
-                  .map((p) => money(p.amountMinor, p.currency))
-                  .join(' + ')
-          }
-          note={
-            order.paid.length === 0
-              ? ''
-              : paymentsAreKnown
-                ? 'The shop knows'
-                : 'The shop doesn’t know'
-          }
-        />
-        <Column
-          name="Order"
-          tone={order.state === 'PAID' ? 'good' : 'waiting'}
-          value={order.state === 'PAID' ? 'Paid' : 'Pending'}
-          note={`Price ${money(order.amountMinor, order.currency)}`}
-        />
-        <Column
-          name="Course access"
-          tone={
-            order.hasAccess ? 'good' : order.paid.length > 0 ? 'bad' : 'waiting'
-          }
-          value={order.hasAccess ? 'Open' : 'Locked'}
-          note={order.hasAccess ? 'Given once' : ''}
-        />
-      </dl>
-      {order.cases.map((found) => (
-        <p key={found.id} className={`case case-${found.state.toLowerCase()}`}>
-          {caseText(found)}
-        </p>
-      ))}
-      <Timeline orderId={order.id} />
+    <li>
+      <details className={`purchase ${tone}`} open={isNewest}>
+        <summary>
+          <h3>{scenario?.title}</h3>
+          <time dateTime={order.createdAt}>{time(order.createdAt)}</time>
+          <span className="label">{label}</span>
+        </summary>
+        {order.paid.length > 0 && <p className="did">{scenario?.did}</p>}
+        <ol className="path" aria-label="From the payment to the course">
+          {steps.map((step) => (
+            <PathStep key={step.name} step={step} />
+          ))}
+        </ol>
+        <div className="outcome">
+          <h4>{title}</h4>
+          <p>
+            {why}
+            {tone === 'good' && scenario?.lesson && ` ${scenario.lesson}`}
+          </p>
+          <p>
+            <strong>Next:</strong> {next}
+          </p>
+        </div>
+        <Timeline order={order} />
+      </details>
     </li>
   );
 }
 
-function Column(props: {
-  name: string;
-  tone: Tone;
-  value: string;
-  note: string;
-}) {
+function PathStep({ step }: { step: Step }) {
   return (
-    <div className={`column ${props.tone}`}>
-      <dt>{props.name}</dt>
-      <dd>
-        <strong>{props.value}</strong>
-        <span>{props.note}</span>
-      </dd>
-    </div>
+    <li className={step.tone}>
+      <span className="mark" aria-hidden="true">
+        {marks[step.tone]}
+      </span>
+      <span className="step-name">{step.name}</span>
+      <strong>{step.value}</strong>
+    </li>
   );
 }
 
-function caseText(found: DemoCase): string {
-  switch (found.state) {
-    case 'OPEN':
-      return 'Problem found. Waiting for a repair.';
-    case 'REPAIRED':
-      return 'Repaired. Run the check again to verify it.';
-    case 'VERIFIED':
-      return 'Repaired and verified.';
-    case 'IN_REVIEW':
-      return 'Sent to a person. Nothing was changed automatically.';
-    case 'CLOSED':
-      return 'Closed by a person.';
-  }
-}
-
-function Timeline({ orderId }: { orderId: string }) {
-  const [entries, setEntries] = useState<TimelineEntry[] | null>(null);
+function Timeline({ order }: { order: DemoOrder }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [entries, setEntries] = useState<TimelineEntry[]>([]);
   const [failed, setFailed] = useState(false);
+  // Load again when something about the order has changed.
+  const { id, state, paymentsKnown, hasAccess, cases } = order;
+  const version = JSON.stringify([state, paymentsKnown, hasAccess, cases]);
 
-  async function load() {
-    setFailed(false);
-    try {
-      const response = await fetch(`/api/timeline/${orderId}`);
-      if (!response.ok) throw new Error();
-      const body = (await response.json()) as { timeline: TimelineEntry[] };
-      setEntries(body.timeline);
-    } catch {
-      setFailed(true);
-    }
-  }
+  useEffect(() => {
+    if (!isOpen) return;
+    let isCurrent = true;
+    fetchTimeline(id)
+      .then((loaded) => {
+        if (!isCurrent) return;
+        setEntries(loaded);
+        setFailed(false);
+      })
+      .catch(() => {
+        if (isCurrent) setFailed(true);
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [id, isOpen, version]);
 
   return (
     <details
-      onToggle={(event) => {
-        if (event.currentTarget.open) void load();
-      }}
+      className="timeline"
+      onToggle={(event) => setIsOpen(event.currentTarget.open)}
     >
-      <summary>What happened</summary>
-      {failed && <p>The timeline could not be loaded.</p>}
+      <summary>Every step, with times</summary>
+      {failed && <p>The steps could not be loaded.</p>}
       <ol>
-        {entries?.map(({ at, what, detail }, index) => (
+        {entries.map((entry, index) => (
           <li key={index}>
-            <time dateTime={at}>{time(at)}</time>
+            <time dateTime={entry.at}>{time(entry.at)}</time>
             <span>
-              <code>{what}</code> {detail}
+              {describeEntry(entry, entries.slice(0, index))}{' '}
+              <code>{entry.what}</code>
             </span>
           </li>
         ))}
       </ol>
     </details>
   );
+}
+
+async function fetchTimeline(orderId: string): Promise<TimelineEntry[]> {
+  const response = await fetch(`/api/timeline/${orderId}`);
+  if (!response.ok) throw new Error('The timeline could not be loaded');
+  const body = (await response.json()) as { timeline: TimelineEntry[] };
+  return body.timeline;
 }
