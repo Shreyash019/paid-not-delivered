@@ -34,7 +34,11 @@ export class OrdersService {
     private readonly database: DataSource,
   ) {}
 
-  async create(customerId: string, courseId: string): Promise<OrderDetails> {
+  async create(
+    customerId: string,
+    courseId: string,
+    demoSessionId: string | null = null,
+  ): Promise<OrderDetails> {
     const course = await this.courses.findOneBy({ id: courseId });
     if (!course) {
       throw new NotFoundException('Course not found');
@@ -49,6 +53,7 @@ export class OrdersService {
         amountMinor: course.priceMinor,
         currency: course.currency,
         state: 'PENDING',
+        demoSessionId,
       }),
     );
     // The order is already saved, and no transaction is open during this call.

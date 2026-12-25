@@ -1,25 +1,21 @@
-import { InjectQueue } from '@nestjs/bullmq';
 import {
   Body,
   Controller,
   Get,
   HttpCode,
-  Logger,
   NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
-  ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { Queue } from 'bullmq';
 import { Repository } from 'typeorm';
 import { z } from 'zod';
 import { AdminGuard } from '../../common/admin.guard.js';
 import { ZodBodyPipe } from '../../common/zod-body.pipe.js';
-import { addJob, RECONCILIATION_QUEUE } from '../../queue/queue.js';
 import { ReconciliationRun } from './run.entity.js';
+import { RunStarter } from './run-starter.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -43,45 +39,21 @@ const startRunSchema = z
 @Controller('v1/reconciliation/runs')
 @UseGuards(AdminGuard)
 export class RunsController {
-  private readonly logger = new Logger(RunsController.name);
-
   constructor(
     @InjectRepository(ReconciliationRun)
     private readonly runs: Repository<ReconciliationRun>,
-    @InjectQueue(RECONCILIATION_QUEUE) private readonly queue: Queue,
-  ) {
-    this.queue.on('error', (error) =>
-      this.logger.error(`Queue: ${error.message}`),
-    );
-  }
+    private readonly starter: RunStarter,
+  ) {}
 
   @Post()
   @HttpCode(202)
   async start(
     @Body(new ZodBodyPipe(startRunSchema)) window: { start: Date; end: Date },
   ) {
-    const run = await this.runs.save(
-      this.runs.create({
-        kind: 'MANUAL',
-        windowStart: window.start,
-        windowEnd: window.end,
-      }),
-    );
-    try {
-      await addJob(
-        this.queue,
-        'reconcile-window',
-        { runId: run.id },
-        { jobId: run.id, removeOnComplete: true, removeOnFail: true },
-      );
-    } catch (error) {
-      // The admin can press the button again, so don't leave it half-started.
-      await this.runs.update(
-        { id: run.id, state: 'QUEUED' },
-        { state: 'FAILED', error: String(error), finishedAt: new Date() },
-      );
-      throw new ServiceUnavailableException('The job queue is unavailable');
-    }
+    const run = await this.starter.start({
+      windowStart: window.start,
+      windowEnd: window.end,
+    });
     return toResponse(run);
   }
 

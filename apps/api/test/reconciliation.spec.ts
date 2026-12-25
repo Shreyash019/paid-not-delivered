@@ -159,6 +159,30 @@ describe('comparison, cases and repair', () => {
     ).toMatchObject([{ mismatchCode: 'UNKNOWN_ORDER', state: 'IN_REVIEW' }]);
   });
 
+  it('reports one case when a customer pays two orders for one course', async () => {
+    const customerId = randomUUID();
+    const first = await system.createOrder(customerId, courseId);
+    const second = await system.createOrder(customerId, courseId);
+    await system.pay(second); // the later order is paid first
+    await system.pay(first);
+    await system.compare();
+    await system.compare();
+
+    // Each order gave its access once. A person decides about the money.
+    expect(await system.orderState(second.id)).toEqual({
+      order: 'PAID',
+      access: 1,
+      cases: [],
+    });
+    expect(await system.orderState(first.id)).toMatchObject({
+      order: 'PAID',
+      access: 1,
+    });
+    expect((await system.orderState(first.id)).cases).toContain(
+      'DUPLICATE_PAYMENT IN_REVIEW',
+    );
+  });
+
   it('reports purchased access without a payment, but not a gift', async () => {
     const access = system.database.getRepository(CourseAccess);
     const known = await newOrder();

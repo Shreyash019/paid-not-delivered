@@ -23,6 +23,8 @@ export function testEnv(databaseUrl: string, redisUrl: string): Env {
     ADMIN_API_KEY: adminKey,
     RECONCILE_EVERY_SECONDS: 3600, // tests start runs themselves
     RECONCILE_WAITING_SECONDS: 0,
+    DEMO_ENABLED: true,
+    DEMO_WAITING_SECONDS: 0,
     API_PORT: 3000,
   };
 }

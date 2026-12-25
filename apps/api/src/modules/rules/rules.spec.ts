@@ -41,11 +41,13 @@ function check(
   theOrder: Order | null,
   payments: Payment[],
   theAccess: CourseAccess | null = null,
+  otherCoursePayments: Payment[] = [],
 ): string[] {
   return findMismatches({
     olderThan,
     order: theOrder,
     payments,
+    otherCoursePayments,
     access: theAccess,
   }).map(({ code, reviewReason }) => (reviewReason ? `${code}!` : code));
 }
@@ -88,6 +90,11 @@ describe('rules find', () => {
       ['DUPLICATE_PAYMENT!'],
     ],
     [
+      'a second order for a course that was already paid for',
+      check(paid, [payment()], access(), [payment({ id: 'p0' })]),
+      ['DUPLICATE_PAYMENT!'],
+    ],
+    [
       'a payment for an unknown order',
       check(null, [payment()]),
       ['UNKNOWN_ORDER!'],
@@ -106,6 +113,16 @@ describe('rules ignore', () => {
   it.each<[string, string[]]>([
     ['a healthy order', check(paid, [payment()], access())],
     ['an unpaid order', check(order(), [])],
+    [
+      'the first of two orders for one course, because the second has the case',
+      check(paid, [payment()], access(), [
+        payment({ id: 'p0', capturedAt: recent }),
+      ]),
+    ],
+    [
+      'an unpaid order for a course that was already paid for',
+      check(order(), [], null, [payment({ id: 'p0' })]),
+    ],
     ['an unpaid cancelled order', check(cancelled, [])],
     [
       'a payment that is only authorized',

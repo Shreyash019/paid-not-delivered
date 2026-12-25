@@ -82,7 +82,8 @@ export async function recordMismatch(
 }
 
 /** Only facts that matter to a person. No "now", or nothing would compare. */
-function toEvidence({ order, payments, access }: OrderSnapshot): object {
+function toEvidence(snapshot: OrderSnapshot): object {
+  const { order, payments, otherCoursePayments, access } = snapshot;
   return {
     order: order && {
       id: order.id,
@@ -99,5 +100,14 @@ function toEvidence({ order, payments, access }: OrderSnapshot): object {
       capturedAt: payment.capturedAt?.toISOString() ?? null,
     })),
     access: access && { id: access.id, state: access.state },
+    // Left out when empty, so cases closed before this existed stay closed.
+    ...(otherCoursePayments.length > 0 && {
+      otherCoursePayments: otherCoursePayments.map((payment) => ({
+        id: payment.id,
+        orderId: payment.orderId,
+        amountMinor: payment.amountMinor,
+        currency: payment.currency,
+      })),
+    }),
   };
 }
