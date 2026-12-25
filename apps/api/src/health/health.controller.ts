@@ -6,6 +6,9 @@ import {
 } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { DataSource } from 'typeorm';
+import { withTimeLimit } from '../common/time-limit.js';
+
+const TIME_LIMIT_MS = 2000;
 
 type Status = 'up' | 'down';
 
@@ -40,7 +43,8 @@ export class HealthController {
     ping: () => Promise<unknown>,
   ): Promise<Status> {
     try {
-      await ping();
+      // A database that hangs is as useless as one that is down.
+      await withTimeLimit(ping(), TIME_LIMIT_MS);
       return 'up';
     } catch (error) {
       this.logger.warn(`${name} check failed: ${String(error)}`);

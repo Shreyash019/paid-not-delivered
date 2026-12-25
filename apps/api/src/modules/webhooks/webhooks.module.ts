@@ -23,6 +23,7 @@ export class WebhooksModule {
         WebhookQueue,
         WebhooksService,
       ],
+      exports: [WebhookQueue],
     };
   }
 }

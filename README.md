@@ -67,8 +67,6 @@ pnpm start
 
 Then open the demo at <http://localhost:3001>. The API is on port 3000 and the fake payment provider on port 4000. Run the tests with `pnpm test`.
 
-To run it on a server, see [DEPLOY.md](DEPLOY.md).
-
 ## Note
 
 This is a personal project. It uses a simulated payment provider and no real payments or customer data.

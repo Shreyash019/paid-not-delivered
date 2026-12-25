@@ -1,4 +1,4 @@
-# The live demo on one server. See DEPLOY.md.
+# The live demo on one server.
 # Only Caddy can be reached from the internet.
 name: paid-not-delivered-prod
 
@@ -86,6 +86,15 @@ services:
     depends_on: *api-needs
     # Time to finish the job it is working on.
     stop_grace_period: 30s
+    healthcheck:
+      # The worker has no address of its own. The API sees in the database
+      # whether its comparisons still succeed.
+      test:
+        ['CMD', 'wget', '-qO', '/dev/null', 'http://api:3000/health/comparison']
+      interval: 30s
+      timeout: 5s
+      start_period: 1m
+      start_interval: 1s
 
   fake-provider:
     <<: *service
