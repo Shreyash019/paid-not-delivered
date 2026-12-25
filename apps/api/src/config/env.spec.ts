@@ -16,6 +16,8 @@ describe('loadEnv', () => {
       API_PORT: 3000,
       RECONCILE_EVERY_SECONDS: 300,
       RECONCILE_WAITING_SECONDS: 300,
+      DEMO_ENABLED: false,
+      DEMO_WAITING_SECONDS: 5,
     });
   });
 

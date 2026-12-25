@@ -55,6 +55,18 @@ When the records don't match, it repairs the case if it is clearly safe. If anyt
 - [ ] Failure tests
 - [ ] Live demo
 
+## Run it locally
+
+You need Node.js 24, pnpm and Docker.
+
+```bash
+cp .env.example .env
+pnpm install
+pnpm start
+```
+
+Then open the demo at <http://localhost:3001>. The API is on port 3000 and the fake payment provider on port 4000. Run the tests with `pnpm test`.
+
 ## Note
 
 This is a personal project. It uses a simulated payment provider and no real payments or customer data.

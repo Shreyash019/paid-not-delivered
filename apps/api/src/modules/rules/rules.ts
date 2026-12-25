@@ -35,6 +35,13 @@ const matches = (payment: Payment, order: Order): boolean =>
   payment.amountMinor === order.amountMinor &&
   payment.currency === order.currency;
 
+/** Compares ids when the times are equal, so exactly one is the later one. */
+function isBefore(a: Payment, b: Payment): boolean {
+  const difference =
+    (a.capturedAt?.getTime() ?? 0) - (b.capturedAt?.getTime() ?? 0);
+  return difference === 0 ? a.id < b.id : difference < 0;
+}
+
 /** The clean case: one captured payment, old enough, that matches exactly. */
 function onlyGoodPayment(snapshot: OrderSnapshot): Payment | null {
   const [payment, ...others] = captured(snapshot);
@@ -122,14 +129,28 @@ const duplicatePayment: MismatchRule = {
     const { order } = snapshot;
     // Two payments never turn back into one, so the first old one is enough.
     const payments = captured(snapshot);
-    return order &&
-      payments.length > 1 &&
-      payments.some(({ capturedAt }) => isOld(capturedAt, snapshot))
+    if (!order || !payments.some((p) => isOld(p.capturedAt, snapshot))) {
+      return null;
+    }
+    if (payments.length > 1) {
+      return orderMismatch(
+        this.code,
+        order,
+        payments.at(-1) ?? null,
+        `The customer paid ${payments.length} times for one order`,
+      );
+    }
+    // Two orders for one course. Only the later payment gets a case, so one
+    // problem doesn't show up twice.
+    const later = payments.find((payment) =>
+      snapshot.otherCoursePayments.some((other) => isBefore(other, payment)),
+    );
+    return later
       ? orderMismatch(
           this.code,
           order,
-          payments.at(-1) ?? null,
-          `The customer paid ${payments.length} times for one order`,
+          later,
+          'The customer already paid for this course with another order',
         )
       : null;
   },

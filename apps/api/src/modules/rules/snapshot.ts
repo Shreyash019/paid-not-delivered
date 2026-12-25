@@ -1,4 +1,4 @@
-import type { EntityManager } from 'typeorm';
+import { type EntityManager, In, Not } from 'typeorm';
 import { CourseAccess } from '../access/course-access.entity.js';
 import { Order } from '../orders/order.entity.js';
 import { Payment } from '../payments/payment.entity.js';
@@ -10,6 +10,9 @@ export interface OrderSnapshot {
   /** null: a payment for an order we don't know. */
   order: Order | null;
   payments: Payment[];
+  /** Captured payments by the same customer for the same course, but for
+   *  another order. */
+  otherCoursePayments: Payment[];
   /** Access bought with this order. Free or gifted access isn't included. */
   access: CourseAccess | null;
 }
@@ -31,6 +34,18 @@ export async function readOrder(
     where: { orderId },
     order: { id: 'ASC' },
   });
+  const otherOrders = await manager.findBy(Order, {
+    id: Not(orderId),
+    customerId: order.customerId,
+    courseId: order.courseId,
+  });
+  const otherCoursePayments = await manager.find(Payment, {
+    where: {
+      orderId: In(otherOrders.map(({ id }) => id)),
+      state: 'CAPTURED',
+    },
+    order: { id: 'ASC' },
+  });
   const access = await manager.findOneBy(CourseAccess, { orderId });
-  return { olderThan, order, payments, access };
+  return { olderThan, order, payments, otherCoursePayments, access };
 }

@@ -1,16 +1,21 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { DataSource, IsNull, Not } from 'typeorm';
+import { DataSource, In, IsNull, Not } from 'typeorm';
 import type { Env } from '../../config/env.js';
 import { ENV } from '../../config/settings.module.js';
 import { MismatchCase } from '../cases/case.entity.js';
 import { changeCaseState } from '../cases/change-case.js';
 import { recordMismatch } from '../cases/record-mismatch.js';
+import { Order } from '../orders/order.entity.js';
 import { Payment } from '../payments/payment.entity.js';
 import { ProviderClient } from '../payments/provider-client.js';
-import { saveCheckedPayment } from '../payments/save-payment.js';
+import {
+  type ReportedPayment,
+  saveCheckedPayment,
+} from '../payments/save-payment.js';
 import { RepairService } from '../repair/repair.service.js';
 import { findMismatches } from '../rules/rules.js';
 import { readOrder } from '../rules/snapshot.js';
+import { waitingSince } from '../rules/waiting-period.js';
 import { ReconciliationRun } from './run.entity.js';
 import { nextWindowStart, WIDE_WINDOW_MS } from './window.js';
 
@@ -124,17 +129,16 @@ export class ReconciliationService {
     run.startedAt = new Date();
     await runs.save(run);
     try {
-      const olderThan = new Date(
-        Date.now() - this.env.RECONCILE_WAITING_SECONDS * 1000,
-      );
+      const { demoSessionId } = run;
+      const olderThan = waitingSince(this.env, demoSessionId);
 
       // All provider calls come first. If any of them fails, we stop here,
       // before opening a single case: no answer doesn't mean no payment.
-      const unpaid = await this.accessWithoutPayment(olderThan);
-      const reported = await this.provider.listPayments(
-        run.windowStart,
-        run.windowEnd,
-      );
+      const unpaid = await this.accessWithoutPayment(olderThan, demoSessionId);
+      const reported =
+        demoSessionId === null
+          ? await this.realPayments(run)
+          : await this.demoPayments(demoSessionId);
       for (const { providerOrderId } of unpaid) {
         if (providerOrderId !== null) {
           reported.push(
@@ -155,14 +159,14 @@ export class ReconciliationService {
       run.recordsChecked = reported.length + unpaid.length;
 
       // Check earlier repairs before this run makes new ones.
-      await this.verifyRepairs(actor, olderThan);
+      await this.verifyRepairs(actor, olderThan, demoSessionId);
       for (const orderId of orderIds) {
         run.casesOpened += await this.checkOrder(orderId, olderThan, actor);
       }
       for (const paymentId of unknownPayments) {
         run.casesOpened += await this.checkUnknown(paymentId, olderThan, actor);
       }
-      await this.repairOpenCases(actor);
+      await this.repairOpenCases(actor, demoSessionId);
       run.state = 'COMPLETED';
     } catch (error) {
       run.state = 'FAILED';
@@ -173,19 +177,61 @@ export class ReconciliationService {
     return runs.save(run);
   }
 
+  /**
+   * Everything in the window except demo orders. Visitors check those
+   * themselves, and the timer must not repair them first.
+   */
+  private async realPayments(
+    run: ReconciliationRun,
+  ): Promise<ReportedPayment[]> {
+    const payments = await this.provider.listPayments(
+      run.windowStart,
+      run.windowEnd,
+    );
+    const demoOrders = await this.database.getRepository(Order).find({
+      select: { providerOrderId: true },
+      where: {
+        providerOrderId: In([
+          ...new Set(payments.map(({ providerOrderId }) => providerOrderId)),
+        ]),
+        demoSessionId: Not(IsNull()),
+      },
+    });
+    const isDemo = new Set(demoOrders.map((order) => order.providerOrderId));
+    return payments.filter((payment) => !isDemo.has(payment.providerOrderId));
+  }
+
+  /** The payments of one visitor's orders. */
+  private async demoPayments(
+    demoSessionId: string,
+  ): Promise<ReportedPayment[]> {
+    const orders = await this.database
+      .getRepository(Order)
+      .findBy({ demoSessionId, providerOrderId: Not(IsNull()) });
+    const payments: ReportedPayment[] = [];
+    for (const { providerOrderId } of orders) {
+      payments.push(
+        ...(await this.provider.listOrderPayments(providerOrderId ?? '')),
+      );
+    }
+    return payments;
+  }
+
   /** Purchased access for which we have no captured payment. */
   private accessWithoutPayment(
     olderThan: Date,
+    demoSessionId: string | null,
   ): Promise<{ orderId: string; providerOrderId: string | null }[]> {
     return this.database.query(
       `SELECT o.id AS "orderId", o.provider_order_id AS "providerOrderId"
        FROM course_access a
        JOIN orders o ON o.id = a.order_id
        WHERE a.source = 'PURCHASE' AND a.state = 'ACTIVE' AND a.granted_at <= $1
+         AND o.demo_session_id IS NOT DISTINCT FROM $2::uuid
          AND NOT EXISTS (
            SELECT 1 FROM payments p
            WHERE p.order_id = o.id AND p.state = 'CAPTURED')`,
-      [olderThan],
+      [olderThan, demoSessionId],
     );
   }
 
@@ -215,6 +261,7 @@ export class ReconciliationService {
         olderThan,
         order: null,
         payments: [payment],
+        otherCoursePayments: [],
         access: null,
       };
       let opened = 0;
@@ -226,10 +273,16 @@ export class ReconciliationService {
   }
 
   /** A repair counts only when a later run sees that the problem is gone. */
-  private async verifyRepairs(actor: string, olderThan: Date): Promise<void> {
-    const repaired = await this.database
-      .getRepository(MismatchCase)
-      .findBy({ state: 'REPAIRED', orderId: Not(IsNull()) });
+  private async verifyRepairs(
+    actor: string,
+    olderThan: Date,
+    demoSessionId: string | null,
+  ): Promise<void> {
+    const repaired = await this.database.getRepository(MismatchCase).findBy({
+      state: 'REPAIRED',
+      orderId: Not(IsNull()),
+      demoSessionId: demoSessionId ?? IsNull(),
+    });
     for (const { id, orderId } of repaired) {
       await this.database.transaction(async (manager) => {
         const snapshot = await readOrder(manager, orderId ?? '', olderThan);
@@ -256,9 +309,12 @@ export class ReconciliationService {
    * Every OPEN case, not only this run's, so one that failed last time is
    * tried again. One failure doesn't stop the others.
    */
-  private async repairOpenCases(actor: string): Promise<void> {
+  private async repairOpenCases(
+    actor: string,
+    demoSessionId: string | null,
+  ): Promise<void> {
     const open = await this.database.getRepository(MismatchCase).find({
-      where: { state: 'OPEN' },
+      where: { state: 'OPEN', demoSessionId: demoSessionId ?? IsNull() },
       order: { firstSeenAt: 'ASC' },
     });
     for (const { id } of open) {

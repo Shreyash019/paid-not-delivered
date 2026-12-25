@@ -11,6 +11,7 @@ import { MismatchCase } from '../cases/case.entity.js';
 import { changeCaseState } from '../cases/change-case.js';
 import { fulfil, type RefusalReason } from '../fulfilment/fulfil.js';
 import { Order } from '../orders/order.entity.js';
+import { waitingSince } from '../rules/waiting-period.js';
 import { ProviderClient } from '../payments/provider-client.js';
 import {
   type ReportedPayment,
@@ -59,7 +60,7 @@ export class RepairService {
     if (!found) {
       throw new NotFoundException('Case not found');
     }
-    const { orderId, mismatchCode } = found;
+    const { orderId, mismatchCode, demoSessionId } = found;
     if (orderId === null || !REPAIRABLE.includes(mismatchCode)) {
       throw new ConflictException(`${mismatchCode} can't be repaired here`);
     }
@@ -81,6 +82,7 @@ export class RepairService {
           caseId,
           orderId,
           reported,
+          waitingSince(this.env, demoSessionId),
           actor,
         );
         if (dryRun) {
@@ -101,13 +103,11 @@ export class RepairService {
     caseId: string,
     orderId: string,
     reported: ReportedPayment[],
+    olderThan: Date,
     actor: string,
   ): Promise<RepairOutcome> {
     // Always the order first, then the case. The comparison does the same, so
     // the two can't block each other.
-    const olderThan = new Date(
-      Date.now() - this.env.RECONCILE_WAITING_SECONDS * 1000,
-    );
     const before = toData(await readOrder(manager, orderId, olderThan));
     const found = await manager.findOneOrFail(MismatchCase, {
       where: { id: caseId },

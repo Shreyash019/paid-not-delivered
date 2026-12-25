@@ -7,6 +7,7 @@ import { SettingsModule } from './config/settings.module.js';
 import { databaseOptions } from './database/database-options.js';
 import { HealthController } from './health/health.controller.js';
 import { CasesModule } from './modules/cases/cases.module.js';
+import { DemoModule } from './modules/demo/demo.module.js';
 import { OrdersModule } from './modules/orders/orders.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
 import { ReconciliationModule } from './modules/reconciliation/reconciliation.module.js';
@@ -36,6 +37,7 @@ export class AppModule {
         WebhooksModule.forRoot(env.PROVIDER_WEBHOOK_SECRET),
         ReconciliationModule,
         CasesModule,
+        DemoModule,
       ],
       controllers: [HealthController],
     };
