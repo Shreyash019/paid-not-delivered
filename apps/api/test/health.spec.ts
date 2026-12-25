@@ -27,6 +27,8 @@ describe('project setup', () => {
     const env = loadEnv({
       DATABASE_URL: postgres.getConnectionUri(),
       REDIS_URL: redis.getConnectionUrl(),
+      PROVIDER_API_URL: 'http://127.0.0.1:1', // not called in these tests
+      PROVIDER_API_KEY: 'unused',
     });
     const testing = await Test.createTestingModule({
       imports: [AppModule.forRoot(env)],

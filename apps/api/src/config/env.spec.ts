@@ -3,6 +3,8 @@ import { loadEnv } from './env.js';
 const valid = {
   DATABASE_URL: 'postgres://user:secret@localhost:5432/db',
   REDIS_URL: 'redis://localhost:6379',
+  PROVIDER_API_URL: 'http://localhost:4000',
+  PROVIDER_API_KEY: 'key',
 };
 
 describe('loadEnv', () => {
@@ -11,7 +13,7 @@ describe('loadEnv', () => {
   });
 
   it('names the missing setting', () => {
-    expect(() => loadEnv({ REDIS_URL: valid.REDIS_URL })).toThrow(
+    expect(() => loadEnv({ ...valid, DATABASE_URL: undefined })).toThrow(
       /DATABASE_URL/,
     );
   });

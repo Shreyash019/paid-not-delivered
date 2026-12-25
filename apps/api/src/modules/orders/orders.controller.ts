@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -26,6 +27,13 @@ export class OrdersController {
     return toResponse(await this.orders.create(body.customerId, body.courseId));
   }
 
+  /** For an order whose provider call failed or timed out. Safe to repeat. */
+  @Post(':id/retry-provider')
+  @HttpCode(200)
+  async retryProvider(@Param('id', ParseUUIDPipe) id: string) {
+    return toResponse(await this.orders.retryProvider(id));
+  }
+
   @Get(':id')
   async get(@Param('id', ParseUUIDPipe) id: string) {
     return toResponse(await this.orders.get(id));
@@ -40,6 +48,8 @@ function toResponse({ order, access }: OrderWithAccess) {
     amountMinor: order.amountMinor,
     currency: order.currency,
     state: order.state,
+    // null means the customer can't pay yet: call retry-provider.
+    providerOrderId: order.providerOrderId,
     createdAt: order.createdAt.toISOString(),
     access: access && {
       state: access.state,

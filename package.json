@@ -8,10 +8,10 @@
     "node": ">=24.11.0"
   },
   "scripts": {
-    "start": "pnpm infra:up && pnpm build && pnpm db:migrate && pnpm --filter @pnd/api start",
+    "start": "pnpm infra:up && pnpm build && pnpm db:migrate && pnpm -r --parallel start",
     "infra:up": "docker compose up -d --wait",
     "infra:down": "docker compose down",
-    "db:migrate": "pnpm --filter @pnd/api db:migrate",
+    "db:migrate": "pnpm -r db:migrate",
     "build": "pnpm -r build",
     "lint": "eslint .",
     "format": "prettier --write .",
