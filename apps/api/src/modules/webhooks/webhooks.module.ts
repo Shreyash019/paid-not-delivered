@@ -3,6 +3,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { WEBHOOK_QUEUE } from '../../queue/queue.js';
 import { WebhookEvent } from './webhook-event.entity.js';
+import { WebhookQueue } from './webhook-queue.js';
 import { WEBHOOK_SECRET, WebhooksController } from './webhooks.controller.js';
 import { WebhooksService } from './webhooks.service.js';
 
@@ -19,6 +20,7 @@ export class WebhooksModule {
       controllers: [WebhooksController],
       providers: [
         { provide: WEBHOOK_SECRET, useValue: secret },
+        WebhookQueue,
         WebhooksService,
       ],
     };
