@@ -27,3 +27,12 @@ jobs:
       - run: pnpm build
       # Testcontainers uses the Docker engine already on the runner.
       - run: pnpm test
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --target api .
+      - run: docker build --target fake-provider .
+      - run: docker build --target demo-web .

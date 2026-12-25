@@ -1,0 +1,13 @@
+# Nothing goes into an image unless it is listed here, so a secret can't slip in.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!apps
+
+**/node_modules
+**/dist
+**/.next
+**/.env*
+**/*.tsbuildinfo

@@ -1,0 +1,207 @@
+# The live demo on one server. See DEPLOY.md.
+# Only Caddy can be reached from the internet.
+name: paid-not-delivered-prod
+
+x-service: &service
+  restart: unless-stopped
+  # Passes stop signals on, so the apps can finish their work.
+  init: true
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: '3' }
+
+x-api-environment: &api-environment
+  DATABASE_URL: postgres://pnd:${API_DB_PASSWORD:?is missing}@postgres:5432/pnd
+  REDIS_URL: redis://redis:6379
+  PROVIDER_API_URL: http://fake-provider:4000
+  PROVIDER_API_KEY: ${PROVIDER_API_KEY:?is missing}
+  PROVIDER_WEBHOOK_SECRET: ${PROVIDER_WEBHOOK_SECRET:?is missing}
+  ADMIN_API_KEY: ${ADMIN_API_KEY:?is missing}
+  DEMO_ENABLED: 'true'
+
+x-provider-environment: &provider-environment
+  FAKE_PROVIDER_DATABASE_URL: postgres://fake_provider:${PROVIDER_DB_PASSWORD:?is missing}@postgres:5432/fake_provider
+  PROVIDER_API_KEY: ${PROVIDER_API_KEY:?is missing}
+  PROVIDER_WEBHOOK_SECRET: ${PROVIDER_WEBHOOK_SECRET:?is missing}
+  PROVIDER_WEBHOOK_URL: http://api:3000/v1/webhooks/fake
+
+services:
+  caddy:
+    <<: *service
+    image: caddy:2-alpine
+    environment:
+      DEMO_DOMAIN: ${DEMO_DOMAIN:?is missing}
+    ports: ['80:80', '443:443', '443:443/udp']
+    networks: [web]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The certificates. Losing them often can hit the issuer's limits.
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      demo-web: { condition: service_healthy }
+
+  demo-web:
+    <<: *service
+    image: pnd-demo-web
+    build: { context: ., target: demo-web }
+    environment:
+      DEMO_API_URL: http://api:3000
+    networks: [web, backend]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-qO', '/dev/null', 'http://127.0.0.1:3001/']
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  api:
+    <<: *service
+    image: pnd-api
+    build: &api-build { context: ., target: api }
+    environment: *api-environment
+    # Only from the server itself. Admins connect through SSH.
+    ports: ['127.0.0.1:3000:3000']
+    networks: [backend]
+    depends_on: &api-needs
+      migrate-api: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      fake-provider: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-qO', '/dev/null', 'http://127.0.0.1:3000/health']
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  worker:
+    <<: *service
+    image: pnd-api
+    build: *api-build
+    command: ['node', 'dist/worker.js']
+    environment: *api-environment
+    networks: [backend]
+    depends_on: *api-needs
+    # Time to finish the job it is working on.
+    stop_grace_period: 30s
+
+  fake-provider:
+    <<: *service
+    image: pnd-fake-provider
+    build: &provider-build { context: ., target: fake-provider }
+    environment: *provider-environment
+    networks: [backend]
+    depends_on:
+      migrate-provider: { condition: service_completed_successfully }
+    healthcheck:
+      test: ['CMD', 'nc', '-z', '127.0.0.1', '4000']
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  # These two run once and stop. The apps start only if they succeed.
+  migrate-api:
+    <<: *service
+    restart: 'no'
+    image: pnd-api
+    build: *api-build
+    command: &migrate
+      - node
+      - node_modules/typeorm/cli.js
+      - migration:run
+      - -d
+      - dist/database/data-source.js
+    environment: *api-environment
+    networks: [backend]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  migrate-provider:
+    <<: *service
+    restart: 'no'
+    image: pnd-fake-provider
+    build: *provider-build
+    command: *migrate
+    environment: *provider-environment
+    networks: [backend]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    <<: *service
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is missing}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?is missing}
+      PROVIDER_DB_PASSWORD: ${PROVIDER_DB_PASSWORD:?is missing}
+    networks: [backend]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      # Runs only when the data folder is still empty.
+      - ./deploy/create-databases.sql:/docker-entrypoint-initdb.d/create-databases.sql:ro
+    stop_grace_period: 1m
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']
+      interval: 5s
+      timeout: 3s
+      start_period: 1m
+      start_interval: 1s
+
+  redis:
+    <<: *service
+    image: redis:8-alpine
+    # noeviction: Redis holds jobs, so it must refuse writes when full
+    # instead of silently dropping them.
+    command:
+      [
+        'redis-server',
+        '--maxmemory',
+        '128mb',
+        '--maxmemory-policy',
+        'noeviction',
+        '--appendonly',
+        'yes',
+      ]
+    networks: [backend]
+    volumes: ['redis-data:/data']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      start_period: 30s
+      start_interval: 1s
+
+  backup:
+    <<: *service
+    image: postgres:18-alpine
+    entrypoint: ['sh', '/deploy/backup.sh']
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?is missing}
+    networks: [backend]
+    volumes:
+      - ./deploy/backup.sh:/deploy/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      migrate-api: { condition: service_completed_successfully }
+      migrate-provider: { condition: service_completed_successfully }
+    healthcheck:
+      # Unhealthy when the newest backup is older than 25 hours.
+      test: "find /backups -name '*.pnd.dump' -mmin -1500 | grep -q ."
+      interval: 1m
+      start_period: 1m
+      start_interval: 2s
+
+networks:
+  web:
+  backend:
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:
+  redis-data:

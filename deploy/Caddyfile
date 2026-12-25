@@ -1,0 +1,12 @@
+# Caddy gets the HTTPS certificate by itself and redirects HTTP to HTTPS.
+{$DEMO_DOMAIN} {
+	encode
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+	# Caddy replaces any X-Forwarded-For that a visitor sends with their real
+	# address. The demo's session limit depends on that.
+	reverse_proxy demo-web:3001
+}
