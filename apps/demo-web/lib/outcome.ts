@@ -2,7 +2,7 @@ import { money } from './format.ts';
 import type { DemoCase, DemoOrder } from './types.ts';
 
 /**
- * good: finished. review: a person decides. problem: paid, but no course.
+ * good: finished. review: support has to act. problem: paid, but no course.
  * waiting: nothing is known yet.
  */
 export type Tone = 'good' | 'review' | 'problem' | 'waiting';
@@ -20,7 +20,24 @@ export interface Outcome {
   title: string;
   why: string;
   next: string;
+  /** How it ends for the student, when support has to act. */
+  result?: string;
   steps: Step[];
+}
+
+/** The way from the payment to the course. */
+export const stepNames = ['Customer paid', 'Shop knows', 'Order', 'Course'];
+
+/** The totals above the list. A purchase can count twice: open and paid twice. */
+export function countOutcomes(orders: DemoOrder[]) {
+  const labels = orders.map((order) => explain(order, 0).label);
+  const count = (...wanted: string[]) =>
+    labels.filter((label) => wanted.includes(label)).length;
+  return {
+    open: orders.filter(({ hasAccess }) => hasAccess).length,
+    check: count('Run the check', 'Not delivered'),
+    support: count('Refund needed', 'Needs support'),
+  };
 }
 
 /**
@@ -40,6 +57,7 @@ function summary(
   const review = caseIn(order, 'IN_REVIEW');
   const repaired = caseIn(order, 'REPAIRED');
   const verified = caseIn(order, 'VERIFIED');
+  const closed = caseIn(order, 'CLOSED');
 
   if (order.paid.length === 0 && !order.hasAccess) {
     return {
@@ -56,38 +74,48 @@ function summary(
     const extra = money(total - order.amountMinor, order.currency);
     return {
       tone: 'review',
-      label: review ? 'Needs a person' : 'Run the check',
+      label: reviewLabel(order),
       title: order.hasAccess
         ? `Course open, but ${extra} too much was paid`
         : 'Course locked: more than one payment',
       why: order.hasAccess
         ? 'One payment matched the price, so it opened the course. The other one gave nothing extra: a course opens only once per order.'
         : 'With more than one payment, it isn’t clear which one is right, so nothing opens by itself.',
-      next: review
-        ? `A person decides what happens with the extra ${extra}. This demo makes no refunds.`
-        : `Run the check, so that a person hears about the extra ${extra}.`,
+      next: closed
+        ? 'Support has closed this case. Nothing left to do.'
+        : review
+          ? order.hasAccess
+            ? `Support refunds the extra ${extra} at the payment provider and closes the case.`
+            : 'Support decides which payment counts, refunds the rest and closes the case.'
+          : `Run the check. It tells support to refund the extra ${extra}.`,
+      ...(order.hasAccess && {
+        result: `The student keeps the course and has paid ${price} once.`,
+      }),
     };
   }
 
   if (hasWrongAmount(order)) {
     return {
       tone: 'review',
-      label: review ? 'Needs a person' : 'Run the check',
+      label: reviewLabel(order),
       title: 'Course locked: the amount is wrong',
       why: `${paid} was paid, but the course costs ${price}. Only the exact price opens a course, and payments are never added together.`,
-      next: review
-        ? `A person decides what happens with the ${paid}. This demo makes no refunds.`
-        : 'Run the check, so that a person hears about it.',
+      next: closed
+        ? 'Support has closed this case. Nothing left to do.'
+        : review
+          ? `Support refunds the ${paid} at the payment provider and closes the case.`
+          : `Run the check. It tells support to refund the ${paid}.`,
+      result: `The student gets the ${paid} back and can buy again for ${price}.`,
     };
   }
 
   if (review) {
     return {
       tone: 'review',
-      label: 'Needs a person',
+      label: 'Needs support',
       title: order.hasAccess ? 'Course open, but unclear' : 'Course locked',
       why: `${review.reviewReason ?? 'Something about this purchase is unclear'}.`,
-      next: 'A person decides what to do.',
+      next: 'Support looks at it, fixes it by hand and closes the case.',
     };
   }
 
@@ -131,16 +159,21 @@ function summary(
   };
 }
 
-/** The way from the payment to the course, to show where it stopped. */
+/** A wrong or extra payment. Only a person may send money back. */
+function reviewLabel(order: DemoOrder): string {
+  if (caseIn(order, 'IN_REVIEW')) return 'Refund needed';
+  return caseIn(order, 'CLOSED') ? 'Closed' : 'Run the check';
+}
+
+/** How far this purchase came, to show where it stopped. */
 function steps(order: DemoOrder): Step[] {
   const isPaid = order.paid.length > 0;
   const missing: Tone = isPaid ? 'problem' : 'waiting';
   const wasRepaired =
     caseIn(order, 'REPAIRED') !== undefined ||
     caseIn(order, 'VERIFIED') !== undefined;
-  return [
+  const all: Omit<Step, 'name'>[] = [
     {
-      name: 'Customer paid',
       value: isPaid ? paidText(order) : 'Not yet',
       tone: !isPaid
         ? 'waiting'
@@ -149,31 +182,35 @@ function steps(order: DemoOrder): Step[] {
           : 'good',
     },
     {
-      name: 'Shop knows',
       value: !isPaid
         ? 'Not yet'
         : !isKnown(order)
-          ? 'No message'
+          ? order.paymentsKnown > 0
+            ? `${order.paymentsKnown} of ${order.paid.length} payments`
+            : 'No message'
           : wasRepaired
-            ? 'Found by the check'
+            ? 'By the check'
             : 'Yes',
       tone: isPaid && isKnown(order) ? 'good' : missing,
     },
     {
-      name: 'Order',
       value: order.state === 'PAID' ? 'Paid' : 'Not paid',
       tone: order.state === 'PAID' ? 'good' : missing,
     },
     {
-      name: 'Course',
       value: order.hasAccess ? 'Open' : 'Locked',
       tone: order.hasAccess ? 'good' : missing,
     },
   ];
+  return all.map((step, index) => ({ name: stepNames[index] ?? '', ...step }));
 }
 
 function paidText(order: DemoOrder): string {
-  return order.paid.map((p) => money(p.amountMinor, p.currency)).join(' + ');
+  const amounts = order.paid.map((p) => money(p.amountMinor, p.currency));
+  const isSame = amounts.every((amount) => amount === amounts[0]);
+  return amounts.length > 1 && isSame
+    ? `${amounts.length} × ${amounts[0]}`
+    : amounts.join(' + ');
 }
 
 function hasWrongAmount(order: DemoOrder): boolean {

@@ -1,63 +1,70 @@
 # Paid but Not Delivered
 
-**Finds customers who paid but never received what they bought, and safely fixes it.**
+**Finds customers who paid but never got what they bought, and safely fixes it.**
 
-> **Status:** In development. The checklist below shows what works today.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/demo-dark.png">
+  <img src=".github/images/demo-light.png" alt="The demo page: six purchases in a table. Four are done or repaired. Two need a refund, with the reason and the next step.">
+</picture>
 
 ## The problem
 
-A student pays ₹5,000 for a course. The payment succeeds, but the website misses the confirmation message from the payment company. The money is gone, and the course is still locked.
+A student pays ₹5,000 for a course. The payment succeeds, and the payment company sends a message to the shop: "money taken". But the message never arrives. The server was restarting, or the network failed for a moment.
 
-The customer is upset, support has to investigate, and the business may not notice until someone complains.
+Now the money is gone and the course is still locked. The shop doesn't know, because from its side nothing happened. It finds out when an angry customer writes to support, and someone has to search through payments and orders by hand.
 
-## The solution
+Any shop that takes online payments can have this problem.
 
-This system regularly compares three records:
+## What we built
 
-| Record | Question |
+A small course shop, a fake payment company that can fail on purpose, and between them the main part: a system that keeps asking one question.
+
+> **Did every customer get what they paid for?**
+
+Every five minutes, unless set otherwise, it asks the payment company which payments really happened. Then it compares three things:
+
+| | Question |
 |---|---|
-| Payment | Did the customer pay? |
-| Order | What did they buy? |
-| Access | Did they receive it? |
+| **Payment** | Did the customer pay, and how much? |
+| **Order** | What did they buy, and at what price? |
+| **Access** | Did the course open? |
 
-When the records don't match, it repairs the case if it is clearly safe. If anything is unclear, such as a wrong amount or a double payment, it sends the case to a person.
+If they don't match, there are two ways forward:
 
-## What it is designed to handle
+- **Clearly safe:** the system repairs it by itself. The course opens, and the next check confirms the repair.
+- **Unclear:** it changes nothing and sends the case to support, with the reason.
 
-- Payment messages that are lost, repeated or out of order
-- Two processes trying to fix the same order together
-- Wrong amounts and duplicate payments
-- Payment provider or job queue outages
+## What it solves
 
-## Engineering focus
-
-- **Reliability:** a missed message is found and recovered later
-- **Correctness:** one order can never give access twice
-- **Safety:** unclear money cases are never fixed automatically
-- **Traceability:** every repair records what changed and why
-
-## Technology
-
-| Area | Tools |
+| What goes wrong | What happens |
 |---|---|
-| Backend | TypeScript, NestJS |
-| Database | PostgreSQL |
-| Background jobs | BullMQ, Redis |
-| Demo page | Next.js |
-| Testing | Jest, Testcontainers |
+| The payment message is lost | The next check finds the payment and opens the course |
+| The same message arrives five times | It counts once, and the course opens once |
+| Messages arrive in the wrong order | The result is still right |
+| The customer pays twice | The course never opens twice, and support is told to refund the extra payment |
+| The customer pays the wrong amount | The course stays locked, and support is told to refund the payment |
+| The payment company can't be reached | Nothing is guessed. A later check tries again |
+| The check itself stops working | An alarm shows it, because a silent checker looks just like a healthy one |
 
-## Progress
+## How it helps
 
-- [ ] Orders, payments and course access
-- [ ] Payment messages with duplicate protection
-- [ ] Scheduled checks and mismatch rules
-- [ ] Safe repair and review list
-- [ ] Failure tests
-- [ ] Live demo
+- **Customers** get their course without having to complain first.
+- **Support** sees only the cases that need a decision, each with a reason and a history.
+- **The business** learns about lost payments within minutes, not from complaints.
 
-## Run it locally
+## The rules it never breaks
 
-You need Node.js 24, pnpm and Docker.
+1. **A course opens only for one payment of exactly the right price.** Payments are never added together or guessed.
+2. **One order opens a course only once,** even if many messages and checks arrive at the same moment.
+3. **No answer doesn't mean "not paid".** If the payment company is silent, the system waits instead of deciding.
+4. **Money decisions belong to people.** It never sends a refund or takes a course away by itself.
+5. **Every repair leaves a record** of what changed and why.
+
+The tests lose, repeat and mix up messages at random, and run many repairs at the same moment. In the end, every valid payment must have opened its course exactly once.
+
+## Try it
+
+The demo page lets you cause each problem yourself and watch what happens. You need Node.js 24, pnpm and Docker.
 
 ```bash
 cp .env.example .env
@@ -65,13 +72,29 @@ pnpm install
 pnpm start
 ```
 
-Then open the demo at <http://localhost:3001>. The API is on port 3000 and the fake payment provider on port 4000. Run the tests with `pnpm test`.
+Open <http://localhost:3001>, then:
 
-## Note
+1. Click **Lost message**. You have paid, but the course is locked.
+2. Wait five seconds and click **Run check**. The course opens.
+3. Click **Pay twice**, wait again and run the check. This time support is asked to make a refund.
 
-This is a personal project. It uses a simulated payment provider and no real payments or customer data.
+Run the tests with `pnpm test`.
+
+## What works today
+
+- [x] Orders, payments and course access
+- [x] Payment messages, with protection against duplicates
+- [x] Regular checks that compare payments, orders and access
+- [x] Safe repairs, and a list of cases for support
+- [x] Tests with random failures
+- [x] Demo page
+- [x] Monitoring, with an alarm when the checks stop
+- [ ] Live demo
+- [ ] Load test results
+
+**Not included:** the system tells support that a refund is needed, but doesn't send it. Support reads and closes cases through an API; there is no support screen yet. The payment company is simulated, so there are no real payments and no customer data.
 
 ## Author
 
-**Shreyash Kumar**, Software Engineer
+This is a personal project by **Shreyash Kumar**, Software Engineer.
 [LinkedIn](https://linkedin.com/in/shreyash019) | [GitHub](https://github.com/Shreyash019)

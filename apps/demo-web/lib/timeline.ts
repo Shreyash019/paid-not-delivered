@@ -17,15 +17,15 @@ export function describeEntry(
     case 'case.opened':
       return detail.includes('safe to try')
         ? 'The check found a problem that it can repair'
-        : `The check sent this to a person: ${detail}`;
+        : `The check sent this to support: ${detail}`;
     case 'case.repaired':
       return 'The problem was repaired';
     case 'case.verified':
       return 'A later check confirmed the repair';
     case 'case.in_review':
-      return `Sent to a person: ${detail}`;
+      return `Sent to support: ${detail}`;
     case 'case.closed':
-      return `Closed by a person: ${detail}`;
+      return `Closed by support: ${detail}`;
     default:
       return detail;
   }
