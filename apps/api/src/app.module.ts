@@ -8,6 +8,7 @@ import { databaseOptions } from './database/database-options.js';
 import { HealthController } from './health/health.controller.js';
 import { CasesModule } from './modules/cases/cases.module.js';
 import { DemoModule } from './modules/demo/demo.module.js';
+import { MonitoringModule } from './modules/monitoring/monitoring.module.js';
 import { OrdersModule } from './modules/orders/orders.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
 import { ReconciliationModule } from './modules/reconciliation/reconciliation.module.js';
@@ -19,6 +20,7 @@ import { RedisModule } from './redis/redis.module.js';
 export class AppModule {
   static forRoot(env: Env): DynamicModule {
     const redis = RedisModule.forRoot(env.REDIS_URL);
+    const webhooks = WebhooksModule.forRoot(env.PROVIDER_WEBHOOK_SECRET);
     return {
       module: AppModule,
       imports: [
@@ -34,10 +36,11 @@ export class AppModule {
         }),
         PaymentsModule.forRoot(env.PROVIDER_API_URL, env.PROVIDER_API_KEY),
         OrdersModule,
-        WebhooksModule.forRoot(env.PROVIDER_WEBHOOK_SECRET),
+        webhooks,
         ReconciliationModule,
         CasesModule,
         DemoModule.forRoot(redis),
+        MonitoringModule.forRoot(webhooks),
       ],
       controllers: [HealthController],
     };

@@ -89,6 +89,7 @@ export async function startSystem() {
     api,
     worker,
     database,
+    postgres,
     redis,
     reconciliation: worker.get(ReconciliationService, { strict: false }),
     repairs: worker.get(RepairService, { strict: false }),
